@@ -1,0 +1,13 @@
+{
+  "uuid": "aglassdesk@aglassdesk.local",
+  "name": "AGlassDesk Liquid Glass",
+  "description": "Native GNOME Shell 46 Liquid Glass engine with real-time GLSL Snell refraction, chromatic dispersion, Fresnel specular highlights, and macOS Tahoe dark/light shell integration.",
+  "shell-version": [
+    "46"
+  ],
+  "version": 1,
+  "version-name": "1.0.0",
+  "settings-schema": "org.gnome.shell.extensions.aglassdesk",
+  "gettext-domain": "aglassdesk",
+  "url": "https://local.aglassdesk"
+}

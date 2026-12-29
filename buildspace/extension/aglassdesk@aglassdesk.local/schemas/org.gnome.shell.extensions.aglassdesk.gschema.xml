@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.aglassdesk" path="/org/gnome/shell/extensions/aglassdesk/">
+
+    <key name="enabled" type="b">
+      <default>true</default>
+      <summary>Enable Liquid Glass effects</summary>
+      <description>Master switch to enable or disable all Liquid Glass shaders and styling without uninstalling.</description>
+    </key>
+
+    <key name="preset" type="s">
+      <default>'tahoe-dark'</default>
+      <summary>Active visual preset</summary>
+      <description>One of: tahoe-dark, tahoe-light, clear-crystal, subtle-frost, custom.</description>
+    </key>
+
+    <key name="backdrop-mode" type="s">
+      <default>'dynamic'</default>
+      <summary>Backdrop capture mode</summary>
+      <description>'dynamic' captures live screen (windows + wallpaper) behind glass surfaces; 'eco' refracts the wallpaper clone for minimal GPU load.</description>
+    </key>
+
+    <key name="appearance-mode" type="s">
+      <default>'auto'</default>
+      <summary>Glass appearance mode</summary>
+      <description>'auto' follows GNOME color-scheme; 'dark' forces dark liquid glass; 'light' forces light ice glass.</description>
+    </key>
+
+    <key name="manage-shell-theme" type="b">
+      <default>true</default>
+      <summary>Load MacTahoe GNOME Shell theme automatically</summary>
+      <description>Automatically load MacTahoe-Dark / MacTahoe-Light gnome-shell.css and AGlassDesk translucent overlay stylesheet without requiring the User Themes extension.</description>
+    </key>
+
+    <key name="dark-shell-theme" type="s">
+      <default>'MacTahoe-Dark'</default>
+      <summary>Dark GNOME Shell theme name</summary>
+    </key>
+
+    <key name="light-shell-theme" type="s">
+      <default>'MacTahoe-Light'</default>
+      <summary>Light GNOME Shell theme name</summary>
+    </key>
+
+    <!-- Optical Liquid Glass parameters -->
+    <key name="refraction-strength" type="d">
+      <default>0.62</default>
+      <range min="0.0" max="1.5"/>
+      <summary>Refraction strength</summary>
+    </key>
+
+    <key name="bezel-width" type="d">
+      <default>22.0</default>
+      <range min="4.0" max="64.0"/>
+      <summary>Glass lens bevel width (logical pixels)</summary>
+    </key>
+
+    <key name="blur-radius" type="d">
+      <default>14.0</default>
+      <range min="0.0" max="36.0"/>
+      <summary>Frosted blur softness (logical pixels)</summary>
+    </key>
+
+    <key name="chromatic-dispersion" type="d">
+      <default>0.38</default>
+      <range min="0.0" max="1.0"/>
+      <summary>RGB chromatic aberration along curved glass edges</summary>
+    </key>
+
+    <key name="fresnel-gloss" type="d">
+      <default>0.72</default>
+      <range min="0.0" max="1.5"/>
+      <summary>Fresnel rim highlight intensity</summary>
+    </key>
+
+    <key name="specular-strength" type="d">
+      <default>0.58</default>
+      <range min="0.0" max="1.5"/>
+      <summary>Directional specular glass glare</summary>
+    </key>
+
+    <key name="edge-glow" type="d">
+      <default>0.42</default>
+      <range min="0.0" max="1.0"/>
+      <summary>Ambient color caustic glow along rim</summary>
+    </key>
+
+    <key name="tint-opacity" type="d">
+      <default>0.34</default>
+      <range min="0.0" max="0.85"/>
+      <summary>Adaptive glass tint opacity</summary>
+    </key>
+
+    <key name="inner-shadow" type="d">
+      <default>0.26</default>
+      <range min="0.0" max="1.0"/>
+      <summary>Subtle glass depth shading</summary>
+    </key>
+
+    <!-- Corner radii per surface -->
+    <key name="panel-floating" type="b">
+      <default>false</default>
+      <summary>Floating top panel capsule style</summary>
+    </key>
+
+    <key name="panel-corner-radius" type="d">
+      <default>14.0</default>
+      <range min="0.0" max="24.0"/>
+      <summary>Top panel corner radius when floating (logical px)</summary>
+    </key>
+
+    <key name="dock-corner-radius" type="d">
+      <default>24.0</default>
+      <range min="4.0" max="40.0"/>
+      <summary>Bottom floating dock corner radius (logical px)</summary>
+    </key>
+
+    <key name="popup-corner-radius" type="d">
+      <default>22.0</default>
+      <range min="4.0" max="36.0"/>
+      <summary>Quick settings, calendar, and notification card corner radius (logical px)</summary>
+    </key>
+
+    <!-- Per-component toggles -->
+    <key name="enable-panel" type="b">
+      <default>true</default>
+      <summary>Apply Liquid Glass to top panel</summary>
+    </key>
+
+    <key name="enable-dock" type="b">
+      <default>true</default>
+      <summary>Apply Liquid Glass to bottom floating dock</summary>
+    </key>
+
+    <key name="enable-quick-settings" type="b">
+      <default>true</default>
+      <summary>Apply Liquid Glass to Quick Settings panel</summary>
+    </key>
+
+    <key name="enable-date-menu" type="b">
+      <default>true</default>
+      <summary>Apply Liquid Glass to Calendar and Notifications popover</summary>
+    </key>
+
+    <key name="enable-osd" type="b">
+      <default>true</default>
+      <summary>Apply Liquid Glass to OSD and notification banners</summary>
+    </key>
+
+    <key name="enable-overview" type="b">
+      <default>true</default>
+      <summary>Apply blurred glass backdrop to Overview</summary>
+    </key>
+
+  </schema>
+</schemalist>

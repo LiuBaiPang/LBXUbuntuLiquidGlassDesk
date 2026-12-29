@@ -1,0 +1,20 @@
+# Generated / vendored build artifacts (reproducible via buildspace/scripts/build-assets.sh)
+buildspace/vendor/
+buildspace/.tools/
+buildspace/assets/
+buildspace/.sandbox_home/
+buildspace/.test-sandbox.*/
+buildspace/.diag.*/
+
+# Compiled GSettings binary (rebuilt automatically by build-assets.sh / apply.sh)
+buildspace/extension/aglassdesk@aglassdesk.local/schemas/gschemas.compiled
+
+# Release packages
+buildspace-release/*
+!buildspace-release/.gitkeep
+
+# OS & editor files
+.DS_Store
+*~
+*.swp
+*.log

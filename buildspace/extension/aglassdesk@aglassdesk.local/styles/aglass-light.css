@@ -1,0 +1,100 @@
+/* AGlassDesk Liquid Glass Shell Overlay — Light Ice Mode (GNOME Shell 46)
+ * Keeps dark ink legible over bright translucent refractive ice glass.
+ */
+
+#panel.aglass-panel {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+  box-shadow: none !important;
+  border-bottom: none !important;
+  color: rgba(20, 24, 34, 0.94);
+}
+
+#panel.aglass-panel.aglass-panel-floating {
+  margin: 6px 12px 0 12px;
+  border-radius: 14px;
+}
+
+#panel.aglass-panel .panel-button {
+  color: rgba(20, 24, 34, 0.94);
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  transition-duration: 150ms;
+}
+
+#panel.aglass-panel .panel-button:hover,
+#panel.aglass-panel .panel-button:active,
+#panel.aglass-panel .panel-button:checked {
+  background-color: rgba(255, 255, 255, 0.34) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+/* Bottom floating dock capsule */
+#dashtodockContainer.bottom #dash .dash-background.aglass-dock-bg,
+#dash .dash-background.aglass-dock-bg {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  border: none !important;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22) !important;
+  border-radius: 24px !important;
+}
+
+#dashtodockContainer.bottom {
+  margin-bottom: 8px;
+}
+
+#dashtodockContainer #dash .app-well-app:hover .overview-icon,
+#dashtodockContainer #dash .show-apps:hover .overview-icon {
+  background-color: rgba(255, 255, 255, 0.32);
+  border-radius: 16px;
+}
+
+/* Quick Settings, Calendar & Popover cards */
+.popup-menu-boxpointer.aglass-boxpointer {
+  -arrow-background-color: rgba(255, 255, 255, 0.01) !important;
+  -arrow-border-color: transparent !important;
+  -arrow-border-width: 0px !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.aglass-popup-surface {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border: none !important;
+  box-shadow: 0 16px 42px rgba(15, 23, 42, 0.22) !important;
+  border-radius: 22px !important;
+  color: rgba(20, 24, 34, 0.94);
+}
+
+.aglass-popup-surface .quick-toggle,
+.aglass-popup-surface .quick-menu-toggle,
+.aglass-popup-surface .icon-button,
+.aglass-popup-surface .message,
+.aglass-popup-surface .calendar,
+.aglass-popup-surface .events-button,
+.aglass-popup-surface .world-clocks-button,
+.aglass-popup-surface .weather-button {
+  background-color: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: none;
+  border-radius: 16px;
+  color: rgba(20, 24, 34, 0.94);
+}
+
+.aglass-popup-surface .quick-toggle:hover,
+.aglass-popup-surface .message:hover {
+  background-color: rgba(255, 255, 255, 0.58);
+}
+
+.aglass-popup-surface .quick-toggle:checked {
+  background-color: rgba(0, 122, 255, 0.86);
+  border-color: rgba(120, 190, 255, 0.65);
+  color: #ffffff;
+}
+
+/* OSD & Notification banners */
+.aglass-osd-surface {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border: none !important;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22) !important;
+  border-radius: 22px !important;
+  color: rgba(20, 24, 34, 0.94);
+}
