@@ -45,7 +45,9 @@ if [[ "${FACTORY}" == "true" ]]; then
     gsettings reset-recursively org.gnome.shell.extensions.dash-to-dock
   fi
   rm -rf "${USER_GTK4_DIR}/assets" "${USER_GTK4_DIR}/windows-assets" \
-         "${USER_GTK4_DIR}/gtk.css" "${USER_GTK4_DIR}/gtk-dark.css"
+         "${USER_GTK4_DIR}/gtk.css" "${USER_GTK4_DIR}/gtk-dark.css" \
+         "${USER_GTK4_DIR}/aglass-window.css" \
+         "${USER_GTK3_DIR}/aglass-window.css"
 else
   if [[ -z "${BACKUP_DIR}" ]]; then
     BACKUP_DIR="${BACKUP_ROOT}/latest"
@@ -61,19 +63,40 @@ else
   [[ -f "${BACKUP_DIR}/dconf-background.ini" ]]   && dconf load /org/gnome/desktop/background/      < "${BACKUP_DIR}/dconf-background.ini"
   [[ -f "${BACKUP_DIR}/dconf-dash-to-dock.ini" ]] && dconf load /org/gnome/shell/extensions/dash-to-dock/ < "${BACKUP_DIR}/dconf-dash-to-dock.ini"
   [[ -f "${BACKUP_DIR}/dconf-shell.ini" ]]        && dconf load /org/gnome/shell/                   < "${BACKUP_DIR}/dconf-shell.ini"
+  if [[ -s "${BACKUP_DIR}/dconf-terminal-profiles.ini" ]]; then
+    dconf load /org/gnome/terminal/legacy/profiles:/ < "${BACKUP_DIR}/dconf-terminal-profiles.ini"
+  elif ag_has_schema org.gnome.Terminal.ProfilesList; then
+    DEF_PROF="$(gsettings get org.gnome.Terminal.ProfilesList default 2>/dev/null | tr -d "'" || true)"
+    if [[ -n "${DEF_PROF}" ]]; then
+      gsettings set "org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/:${DEF_PROF}/" use-transparent-background false || true
+    fi
+  fi
 
-  # Restore gtk-4.0 state
+  # Restore gtk-4.0 & gtk-3.0 state
   rm -rf "${USER_GTK4_DIR}"
   if [[ -d "${BACKUP_DIR}/gtk-4.0" ]]; then
     mkdir -p "${USER_GTK4_DIR}"
     cp -a "${BACKUP_DIR}/gtk-4.0/." "${USER_GTK4_DIR}/"
   fi
+  rm -f "${USER_GTK3_DIR}/aglass-window.css"
+  if [[ -f "${USER_GTK3_DIR}/gtk.css" ]]; then
+    sed -i '/AGlassDesk 3.0 Dynamic Window Glass Hook/d;/aglass-window\.css/d' "${USER_GTK3_DIR}/gtk.css" || true
+  fi
+  if [[ -d "${BACKUP_DIR}/gtk-3.0" ]]; then
+    rm -rf "${USER_GTK3_DIR}"
+    mkdir -p "${USER_GTK3_DIR}"
+    cp -a "${BACKUP_DIR}/gtk-3.0/." "${USER_GTK3_DIR}/"
+  fi
+  rm -f "${USER_APPS_DIR}/aglassdesk-settings.desktop" \
+        "${USER_BG_PROPS_DIR}/aglassdesk-mac-wallpapers.xml"
 fi
 
 if [[ "${PURGE}" == "true" ]]; then
   ag_info "Purging installed MacTahoe assets and AGlassDesk extension from user home ..."
   rm -rf "${USER_EXT_DIR}"
   rm -rf "${USER_BG_DIR}"
+  rm -f "${USER_APPS_DIR}/aglassdesk-settings.desktop" \
+        "${USER_BG_PROPS_DIR}/aglassdesk-mac-wallpapers.xml"
   for t in MacTahoe-Dark MacTahoe-Dark-hdpi MacTahoe-Dark-xhdpi MacTahoe-Light MacTahoe-Light-hdpi MacTahoe-Light-xhdpi; do
     rm -rf "${USER_THEMES_DIR:?}/${t}"
   done

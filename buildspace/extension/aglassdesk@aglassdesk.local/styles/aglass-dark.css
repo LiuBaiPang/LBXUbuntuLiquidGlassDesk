@@ -198,6 +198,12 @@
 }
 
 /* ===== 4. Universal Popup Menus, Modals, Banners, OSD, Switcher, App Folders ===== */
+.message:ltr,
+.message:rtl {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
 .popup-menu-content.aglass-menu-surface,
 .modal-dialog.aglass-modal-surface,
 .notification-banner.aglass-banner-surface,
@@ -210,6 +216,57 @@
   box-shadow: 0 14px 34px -10px rgba(5, 10, 26, 0.45) !important;
   border-radius: 22px !important;
   color: #f6f9ff !important;
+}
+
+/* Fix Notification Banner horizontal expansion & crisp macOS 27 readability */
+.notification-banner,
+.notification-banner:ltr,
+.notification-banner:rtl,
+.notification-banner.aglass-banner-surface {
+  width: 34em !important;
+  min-width: 34em !important;
+  min-height: 68px !important;
+  padding: 10px 14px !important;
+  margin: 10px !important;
+}
+
+.notification-banner > StBoxLayout {
+  width: 31.6em !important;
+}
+
+.notification-banner .message-header {
+  padding: 2px 4px !important;
+  margin: 0 0 2px 0 !important;
+  color: rgba(235, 242, 255, 0.80) !important;
+}
+
+.notification-banner .message-header .message-source-title,
+.notification-banner .message-title {
+  color: #ffffff !important;
+  font-weight: 700 !important;
+}
+
+.notification-banner .message-body {
+  color: rgba(238, 244, 255, 0.92) !important;
+}
+
+/* Embedded macOS 27 Settings Pill Button docked onto gnome-control-center header */
+.aglass-settings-pill {
+  background-color: rgba(10, 132, 255, 0.24) !important;
+  border: 1px solid rgba(135, 198, 255, 0.46) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.28), 0 4px 12px rgba(0, 0, 0, 0.24) !important;
+  border-radius: 999px !important;
+  padding: 5px 13px !important;
+  color: #f6faff !important;
+  font-size: 9.5pt !important;
+  font-weight: 600 !important;
+  transition-duration: 140ms;
+}
+
+.aglass-settings-pill:hover {
+  background-color: rgba(10, 132, 255, 0.88) !important;
+  border-color: rgba(195, 230, 255, 0.75) !important;
+  color: #ffffff !important;
 }
 
 .popup-menu-content.aglass-menu-surface .popup-menu-item {

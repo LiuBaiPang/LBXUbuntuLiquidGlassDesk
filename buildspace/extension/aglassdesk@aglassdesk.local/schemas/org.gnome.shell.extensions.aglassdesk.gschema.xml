@@ -110,6 +110,60 @@
       <summary>Subtle glass depth shading</summary>
     </key>
 
+    <!-- Application Window Liquid Glass (Settings sidebar, Files sidebar, Terminal header) -->
+    <key name="enable-window-glass" type="b">
+      <default>true</default>
+      <summary>Apply real-time Liquid Glass underlay beneath translucent application windows</summary>
+      <description>Provides real 2-pass Gaussian blur and GLSL lens refraction behind Settings sidebars, Files sidebars, Terminal top bars, and GTK4/GTK3 apps.</description>
+    </key>
+
+    <key name="window-glass-mode" type="s">
+      <default>'smart'</default>
+      <summary>Application window glass target mode</summary>
+      <description>'smart' = all GTK/Terminal/system windows (skipping full-bleed opaque browsers/IDEs/video players); 'all' = all normal and dialog windows.</description>
+    </key>
+
+    <key name="window-sidebar-opacity" type="d">
+      <default>0.24</default>
+      <range min="0.06" max="0.85"/>
+      <summary>App sidebar and Terminal top-bar tint opacity over Liquid Glass</summary>
+      <description>Lower = clearer refractive glass in Settings/Files sidebars and Terminal headerbar; higher = more opaque solid sidebar.</description>
+    </key>
+
+    <key name="enable-settings-overlay" type="b">
+      <default>true</default>
+      <summary>Show Liquid Glass &amp; Light settings entry in Control Center and GNOME Settings</summary>
+    </key>
+
+    <!-- macOS Window Animations (Open / Close / Magic Lamp Minimize) -->
+    <key name="enable-window-animations" type="b">
+      <default>true</default>
+      <summary>Enable macOS window open, close, and minimize animations</summary>
+    </key>
+
+    <key name="close-animation-style" type="s">
+      <default>'macos-genie'</default>
+      <summary>Window close animation style</summary>
+      <description>'macos-genie' = macOS Genie curved funnel suction into Dock; 'macos-spring' = macOS Aqua smooth elastic scale &amp; float dissolve.</description>
+    </key>
+
+    <key name="enable-magic-lamp" type="b">
+      <default>true</default>
+      <summary>Enable macOS Genie (Magic Lamp) mesh deformation on window minimize and unminimize</summary>
+    </key>
+
+    <key name="animation-duration" type="i">
+      <default>290</default>
+      <range min="120" max="600"/>
+      <summary>macOS window animation duration in milliseconds</summary>
+    </key>
+
+    <!-- Wallpaper Gallery -->
+    <key name="wallpaper-dir" type="s">
+      <default>'/media/lbx/系统/Users/wo121/Pictures/MACwallpaper'</default>
+      <summary>Official Apple macOS wallpaper directory</summary>
+    </key>
+
     <!-- Corner radii per surface -->
     <key name="panel-floating" type="b">
       <default>false</default>

@@ -3,55 +3,164 @@ import GObject from 'gi://GObject';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 /**
- * A clone of `global.window_group` (wallpaper + windows) used ONLY as a paint source.
+ * Uncullable offscreen clone pool for Liquid Glass backdrop capture.
  *
- * Why a clone: Mutter's window group culls its children (and clips the wallpaper) to the
- * current redraw clip, so painting it directly into an offscreen layer during a partial
- * repaint yields a mostly-empty texture (black glass). Clone painting is never culled
- * (the Overview relies on that), so the backdrop is always rendered in full.
- *
- * It is mapped but fully transparent (opacity 0), so it never shows on screen itself.
+ * 1. For GNOME Shell chrome (Panel, Dock, Control Center, Menus, Banners):
+ *    `_fullClone` clones `global.window_group` (wallpaper + all windows).
+ * 2. For Application Window underlays (Settings sidebar, Files sidebar, Terminal header):
+ *    `collectBelowWindowClones(hostWindowActor, region)` returns `[wallpaperClone, ...lowerWinClones]`
+ *    strictly BELOW `hostWindowActor` in Z-order, so the window refracts the wallpaper and
+ *    any windows behind it without ever sampling itself!
  */
-const BackdropClone = GObject.registerClass(
-class AGlassDeskBackdropClone extends Clutter.Clone {});
+const SilentClone = GObject.registerClass(
+class AGlassDeskSilentClone extends Clutter.Clone {});
 
-let _clone = null;
+let _poolContainer = null;
+let _fullClone = null;
+let _wallpaperClone = null;
+let _windowClones = new Map(); // Meta.WindowActor -> { clone, destroyId }
 let _sizeIds = [];
 let _users = 0;
 
-function _syncSize() {
-    if (_clone)
-        _clone.set_size(global.stage.width, global.stage.height);
+function _syncStageSize() {
+    const w = global.stage.width;
+    const h = global.stage.height;
+    _fullClone?.set_size(w, h);
+    _wallpaperClone?.set_size(w, h);
 }
 
-export function acquireBackdropClone() {
-    _users++;
-    if (_clone)
-        return _clone;
+function _ensurePool() {
+    if (_poolContainer)
+        return;
 
-    _clone = new BackdropClone({
-        source: global.window_group,
+    _poolContainer = new Clutter.Actor({
+        name: 'aglassdesk-clone-pool',
         reactive: false,
         opacity: 0,
         x: 0,
         y: 0,
     });
-    _syncSize();
-    Main.uiGroup.insert_child_at_index(_clone, 0);
+    Main.uiGroup.insert_child_at_index(_poolContainer, 0);
+
+    _fullClone = new SilentClone({
+        source: global.window_group,
+        reactive: false,
+        x: 0,
+        y: 0,
+    });
+    _poolContainer.add_child(_fullClone);
+
+    if (Main.layoutManager?._backgroundGroup) {
+        _wallpaperClone = new SilentClone({
+            source: Main.layoutManager._backgroundGroup,
+            reactive: false,
+            x: 0,
+            y: 0,
+        });
+        _poolContainer.add_child(_wallpaperClone);
+    }
+
+    _syncStageSize();
     _sizeIds = [
-        global.stage.connect('notify::width', _syncSize),
-        global.stage.connect('notify::height', _syncSize),
+        global.stage.connect('notify::width', _syncStageSize),
+        global.stage.connect('notify::height', _syncStageSize),
     ];
-    return _clone;
+}
+
+function _getOrCreateWindowClone(winActor) {
+    let entry = _windowClones.get(winActor);
+    if (!entry) {
+        const clone = new SilentClone({
+            source: winActor,
+            reactive: false,
+        });
+        _poolContainer.add_child(clone);
+        const destroyId = winActor.connect('destroy', () => {
+            _windowClones.delete(winActor);
+            try {
+                clone.destroy();
+            } catch {
+                // Already disposed
+            }
+        });
+        entry = { clone, destroyId };
+        _windowClones.set(winActor, entry);
+    }
+    entry.clone.set_position(winActor.x, winActor.y);
+    entry.clone.set_size(winActor.width, winActor.height);
+    return entry.clone;
+}
+
+export function acquireBackdropClone() {
+    _users++;
+    _ensurePool();
+    return _fullClone;
+}
+
+/**
+ * Collect uncullable clone actors for everything visually behind `hostWindowActor`
+ * within `region = { x1, y1, x2, y2 }` in bottom-to-top Z-order.
+ */
+export function collectWindowBackdropClones(hostWindowActor, region) {
+    _ensurePool();
+    const sources = [];
+    if (_wallpaperClone)
+        sources.push(_wallpaperClone);
+
+    const children = global.window_group?.get_children() ?? [];
+    for (const child of children) {
+        if (child === hostWindowActor)
+            break; // Stop strictly before this window (and anything above it)
+        if (child === Main.layoutManager?._backgroundGroup)
+            continue;
+        if (!child.visible || child.opacity === 0)
+            continue;
+        if (typeof child.is_destroyed === 'function' && child.is_destroyed())
+            continue;
+
+        // Quick bounding-box overlap test so off-region windows aren't painted
+        const wx1 = child.x;
+        const wy1 = child.y;
+        const wx2 = wx1 + child.width;
+        const wy2 = wy1 + child.height;
+        if (wx2 <= region.x1 || wx1 >= region.x2 || wy2 <= region.y1 || wy1 >= region.y2)
+            continue;
+
+        // Skip desktop-type windows (e.g. DING icons window if desired, or keep if normal)
+        const metaWin = child.meta_window;
+        if (metaWin && metaWin.is_hidden?.())
+            continue;
+
+        sources.push(_getOrCreateWindowClone(child));
+    }
+    return sources;
 }
 
 export function releaseBackdropClone() {
     _users = Math.max(0, _users - 1);
-    if (_users > 0 || !_clone)
+    if (_users > 0 || !_poolContainer)
         return;
+
     for (const id of _sizeIds)
         global.stage.disconnect(id);
     _sizeIds = [];
-    _clone.destroy();
-    _clone = null;
+
+    for (const [winActor, { clone, destroyId }] of _windowClones.entries()) {
+        try {
+            winActor.disconnect(destroyId);
+        } catch {
+            // Ignore
+        }
+        try {
+            clone.destroy();
+        } catch {
+            // Ignore
+        }
+    }
+    _windowClones.clear();
+
+    _poolContainer.destroy();
+    _poolContainer = null;
+    _fullClone = null;
+    _wallpaperClone = null;
 }

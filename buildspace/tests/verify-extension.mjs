@@ -1,5 +1,5 @@
 #!/usr/bin/env gjs -m
-// GJS ESM unit verifier for AGlassDesk shader splitter, constants, uniform parity & GSettings schema
+// GJS ESM unit verifier for AGlassDesk 3.0 shaders, constants, uniform parity & GSettings schema
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -10,12 +10,46 @@ if (!extDir) {
     imports.system.exit(1);
 }
 
+function readText(relParts) {
+    const p = GLib.build_filenamev([extDir, ...relParts]);
+    const [ok, bytes] = GLib.file_get_contents(p);
+    if (!ok)
+        throw new Error(`Failed to read ${p}`);
+    return new TextDecoder().decode(bytes);
+}
+
+function verifyShader(relParts, effectSrc, minUniforms) {
+    const src = readText(relParts);
+    const name = relParts.at(-1);
+    const uniforms = [...src.matchAll(/^\s*uniform\s+(?:float|int|vec[234])\s+(\w+)\s*;/gm)]
+        .map(m => m[1]);
+    if (uniforms.length < minUniforms)
+        throw new Error(`${name}: expected >= ${minUniforms} uniforms, got ${uniforms.length}`);
+
+    for (const uName of uniforms) {
+        if (!effectSrc.includes(`'${uName}'`))
+            throw new Error(`${name}: uniform '${uName}' is never set in liquidGlassEffect.js`);
+    }
+
+    const mainMatch = /void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/.exec(src);
+    if (!mainMatch)
+        throw new Error(`${name}: missing void main()`);
+    let depth = 0;
+    let idx = src.indexOf('{', mainMatch.index);
+    while (idx < src.length) {
+        if (src[idx] === '{') depth++;
+        else if (src[idx] === '}') depth--;
+        idx++;
+        if (depth === 0) break;
+    }
+    if (depth !== 0)
+        throw new Error(`${name}: unbalanced braces in main()`);
+
+    return uniforms.length;
+}
+
 // 1. Validate metadata.json
-const metaPath = GLib.build_filenamev([extDir, 'metadata.json']);
-const [okMeta, metaBytes] = GLib.file_get_contents(metaPath);
-if (!okMeta)
-    throw new Error('Failed to read metadata.json');
-const meta = JSON.parse(new TextDecoder().decode(metaBytes));
+const meta = JSON.parse(readText(['metadata.json']));
 if (meta.uuid !== 'aglassdesk@aglassdesk.local')
     throw new Error(`Unexpected uuid: ${meta.uuid}`);
 if (!Array.isArray(meta['shell-version']) || !meta['shell-version'].includes('46'))
@@ -30,43 +64,12 @@ for (const [name, preset] of Object.entries(PRESETS)) {
         throw new Error(`Invalid preset: ${name}`);
 }
 
-// 3. Validate GLSL shader structure and uniform parity with liquidGlassEffect.js
-const shaderPath = GLib.build_filenamev([extDir, 'shaders', 'liquid-glass.glsl']);
-const [okShader, shaderBytes] = GLib.file_get_contents(shaderPath);
-if (!okShader)
-    throw new Error('Failed to read liquid-glass.glsl');
-const shaderSrc = new TextDecoder().decode(shaderBytes);
-
-const effectPath = GLib.build_filenamev([extDir, 'lib', 'liquidGlassEffect.js']);
-const [okEffect, effectBytes] = GLib.file_get_contents(effectPath);
-if (!okEffect)
-    throw new Error('Failed to read liquidGlassEffect.js');
-const effectSrc = new TextDecoder().decode(effectBytes);
-
-const declaredUniforms = [...shaderSrc.matchAll(/^\s*uniform\s+(?:float|int|vec[234])\s+(\w+)\s*;/gm)]
-    .map(m => m[1]);
-if (declaredUniforms.length < 20)
-    throw new Error(`Expected >= 20 GLSL uniforms, got ${declaredUniforms.length}`);
-
-for (const uName of declaredUniforms) {
-    if (!effectSrc.includes(`'${uName}'`))
-        throw new Error(`GLSL uniform '${uName}' is never set in liquidGlassEffect.js`);
-}
-
-// Check main() brace balance
-const mainMatch = /void\s+main\s*\(\s*(?:void)?\s*\)\s*\{/.exec(shaderSrc);
-if (!mainMatch)
-    throw new Error('liquid-glass.glsl missing void main()');
-let depth = 0;
-let idx = shaderSrc.indexOf('{', mainMatch.index);
-while (idx < shaderSrc.length) {
-    if (shaderSrc[idx] === '{') depth++;
-    else if (shaderSrc[idx] === '}') depth--;
-    idx++;
-    if (depth === 0) break;
-}
-if (depth !== 0)
-    throw new Error('Unbalanced braces in liquid-glass.glsl main()');
+// 3. Validate ALL THREE GLSL shaders and uniform parity
+const effectSrc = readText(['lib', 'liquidGlassEffect.js']);
+const animSrc = readText(['lib', 'windowAnimations.js']);
+const glassUniforms = verifyShader(['shaders', 'liquid-glass.glsl'], effectSrc, 20);
+const blurUniforms = verifyShader(['shaders', 'gaussian-blur.glsl'], effectSrc, 4);
+const genieUniforms = verifyShader(['shaders', 'genie.glsl'], animSrc, 12);
 
 // 4. Validate GSettings schema keys & defaults (strictly against compiled schema)
 const schemaSource = Gio.SettingsSchemaSource.new_from_directory(
@@ -85,7 +88,21 @@ for (const key of schema.list_keys()) {
         throw new Error(`Schema key ${key} has null value`);
 }
 
-// Ensure every preset key exists in the schema
+for (const reqKey of [
+    'enable-window-glass',
+    'window-glass-mode',
+    'window-sidebar-opacity',
+    'enable-settings-overlay',
+    'enable-window-animations',
+    'close-animation-style',
+    'enable-magic-lamp',
+    'animation-duration',
+    'wallpaper-dir',
+]) {
+    if (!schema.has_key(reqKey))
+        throw new Error(`Missing required v3.0 schema key '${reqKey}'`);
+}
+
 for (const [pName, preset] of Object.entries(PRESETS)) {
     for (const k of Object.keys(preset)) {
         if (k === 'label') continue;
@@ -94,4 +111,4 @@ for (const [pName, preset] of Object.entries(PRESETS)) {
     }
 }
 
-print(`PASS: metadata, ${Object.keys(PRESETS).length} presets, ${declaredUniforms.length} GLSL uniforms, and ${schema.list_keys().length} GSettings keys verified.`);
+print(`PASS: metadata v${meta['version-name']}, ${Object.keys(PRESETS).length} presets, ${glassUniforms + blurUniforms + genieUniforms} GLSL uniforms (3 shaders), and ${schema.list_keys().length} GSettings keys verified.`);

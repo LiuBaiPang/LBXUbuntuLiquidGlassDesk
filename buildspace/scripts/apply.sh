@@ -107,18 +107,87 @@ for cur in MacTahoe-cursors MacTahoe-cursors-dark; do
   fi
 done
 
-# 4. Install wallpapers
+# 4. Install wallpapers & register official Apple macOS wallpaper collection in GNOME Settings
 ag_info "Installing MacTahoe day/night wallpapers into ${USER_BG_DIR} ..."
 run_step mkdir -p "${USER_BG_DIR}"
 run_step cp -f "${ASSETS_DIR}/wallpapers/MacTahoe-day.jpeg" "${USER_BG_DIR}/MacTahoe-day.jpeg"
 run_step cp -f "${ASSETS_DIR}/wallpapers/MacTahoe-night.jpeg" "${USER_BG_DIR}/MacTahoe-night.jpeg"
 
-# 5. Install GNOME Shell 46 Liquid Glass extension
+if [[ "${DRY_RUN}" == "false" && -d "${MAC_WALLPAPER_DIR}" ]]; then
+  ag_info "Registering Apple macOS 4K wallpapers from ${MAC_WALLPAPER_DIR} into GNOME Appearance Settings ..."
+  mkdir -p "${USER_BG_PROPS_DIR}"
+  python3 - "${MAC_WALLPAPER_DIR}" "${USER_BG_PROPS_DIR}/aglassdesk-mac-wallpapers.xml" <<'PY'
+import glob, html, os, re, sys
+wp_dir, xml_out = sys.argv[1], sys.argv[2]
+files = sorted(
+    f for f in os.listdir(wp_dir)
+    if re.search(r'\.(jpe?g|png|webp)$', f, re.I)
+)
+lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">',
+    '<wallpapers>',
+]
+for fn in files:
+    full = os.path.join(wp_dir, fn)
+    title = re.sub(r'^\d+-', '', os.path.splitext(fn)[0]).replace('-', ' ')
+    esc_title = html.escape(title)
+    esc_path = html.escape(full)
+    lines.extend([
+        '  <wallpaper deleted="false">',
+        f'    <name>{esc_title}</name>',
+        f'    <filename>{esc_path}</filename>',
+        '    <options>zoom</options>',
+        '    <shade_type>solid</shade_type>',
+        '    <pcolor>#0e1628</pcolor>',
+        '    <scolor>#0e1628</scolor>',
+        '  </wallpaper>',
+    ])
+lines.append('</wallpapers>\n')
+with open(xml_out, 'w', encoding='utf-8') as f:
+    f.write('\n'.join(lines))
+PY
+fi
+
+# 5. Install GNOME Shell 46 Liquid Glass extension + Desktop Settings App Launcher
 ag_info "Installing GNOME 46 extension ${EXT_UUID} into ${USER_EXT_DIR} ..."
-run_step mkdir -p "$(dirname "${USER_EXT_DIR}")"
+run_step mkdir -p "$(dirname "${USER_EXT_DIR}")" "${USER_APPS_DIR}"
 run_step rm -rf "${USER_EXT_DIR}"
 run_step cp -a "${EXT_SRC_DIR}" "${USER_EXT_DIR}"
 run_step glib-compile-schemas "${USER_EXT_DIR}/schemas"
+
+if [[ "${DRY_RUN}" == "false" ]]; then
+  cat > "${USER_APPS_DIR}/aglassdesk-settings.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=液态玻璃与光效设置
+Name[en_US]=Liquid Glass & Light Settings
+Comment=调节 macOS 27 窗口与桌面透明度、透镜折射光效、苹果官方壁纸与神奇灯窗口动画
+Exec=gnome-extensions prefs ${EXT_UUID}
+Icon=applications-graphics
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;GNOME;
+Keywords=设置;透明度;光效;液态玻璃;壁纸;动画;macOS;Liquid;Glass;
+StartupNotify=true
+EOF
+  # Pin Settings launcher to Dock favorite-apps next to org.gnome.Settings.desktop
+  python3 - <<'PY' || true
+import ast, subprocess
+raw = subprocess.check_output(['gsettings', 'get', 'org.gnome.shell', 'favorite-apps'], text=True).strip()
+if raw.startswith('@as '):
+    raw = raw[4:]
+lst = ast.literal_eval(raw) if raw else []
+app = 'aglassdesk-settings.desktop'
+if app not in lst:
+    if 'org.gnome.Settings.desktop' in lst:
+        idx = lst.index('org.gnome.Settings.desktop') + 1
+        lst.insert(idx, app)
+    else:
+        lst.append(app)
+    formatted = '[' + ', '.join(f"'{x}'" for x in lst) + ']'
+    subprocess.check_call(['gsettings', 'set', 'org.gnome.shell', 'favorite-apps', formatted])
+PY
+fi
 
 # 6. Apply layout preferences: right-side window buttons + permanent bottom floating Dock
 ag_info "Configuring window buttons (top-right) and bottom floating Dock (always visible) ..."

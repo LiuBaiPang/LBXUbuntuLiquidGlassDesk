@@ -1,8 +1,11 @@
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import { runDebugShots } from './lib/debugShots.js';
+import { syncGtkWindowGlassCss } from './lib/gtkGlassSync.js';
+import { SettingsIntegration } from './lib/settingsIntegration.js';
 import { SurfaceManager } from './lib/surfaceManager.js';
 import { ThemeManager } from './lib/themeManager.js';
+import { WindowAnimationsManager } from './lib/windowAnimations.js';
 
 const STRUCTURAL_KEYS = new Set([
     'enabled',
@@ -14,6 +17,9 @@ const STRUCTURAL_KEYS = new Set([
     'enable-osd',
     'enable-overview',
     'enable-desktop-widgets',
+    'enable-window-glass',
+    'window-glass-mode',
+    'enable-settings-overlay',
 ]);
 
 const THEME_KEYS = new Set([
@@ -24,6 +30,11 @@ const THEME_KEYS = new Set([
     'light-shell-theme',
 ]);
 
+const GTK_GLASS_KEYS = new Set([
+    'appearance-mode',
+    'window-sidebar-opacity',
+]);
+
 export default class AGlassDeskExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
@@ -32,7 +43,10 @@ export default class AGlassDeskExtension extends Extension {
         this._themeManager = new ThemeManager(
             this._extensionDir,
             this._settings,
-            () => this._surfaceManager?.updateAllParams()
+            () => {
+                this._surfaceManager?.updateAllParams();
+                this._syncGtkGlass();
+            }
         );
 
         this._surfaceManager = new SurfaceManager(
@@ -41,24 +55,52 @@ export default class AGlassDeskExtension extends Extension {
             () => this._themeManager.isDarkMode()
         );
 
+        this._settingsIntegration = new SettingsIntegration(
+            this.uuid,
+            this._settings
+        );
+
+        this._windowAnimations = new WindowAnimationsManager(
+            this._extensionDir,
+            this._settings,
+            () => this._themeManager.isDarkMode(),
+            (actor, isAnimating) => this._surfaceManager?.windowGlassManager?.notifyAnimating(actor, isAnimating)
+        );
+
         this._settingsChangedId = this._settings.connect('changed', (_settings, key) => {
             if (THEME_KEYS.has(key))
                 this._themeManager.apply();
 
+            if (GTK_GLASS_KEYS.has(key))
+                this._syncGtkGlass();
+
             if (STRUCTURAL_KEYS.has(key)) {
                 this._surfaceManager.syncAll();
                 this._surfaceManager.updateAllParams();
+                this._settingsIntegration.sync();
             } else {
                 this._surfaceManager.updateAllParams();
             }
         });
 
         this._themeManager.apply();
+        this._syncGtkGlass();
         this._surfaceManager.syncAll();
         this._surfaceManager.updateAllParams();
+        this._settingsIntegration.enable();
+        this._windowAnimations.enable();
 
-        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass 2.0 active)');
+        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass 3.0 active)');
         runDebugShots().catch(e => console.error(`AGlassDesk-debug: ${e}`));
+    }
+
+    _syncGtkGlass() {
+        if (!this._settings || !this._themeManager)
+            return;
+        syncGtkWindowGlassCss({
+            isDark: this._themeManager.isDarkMode(),
+            sidebarOpacity: this._settings.get_double('window-sidebar-opacity'),
+        });
     }
 
     disable() {
@@ -66,6 +108,12 @@ export default class AGlassDeskExtension extends Extension {
             this._settings.disconnect(this._settingsChangedId);
             this._settingsChangedId = 0;
         }
+
+        this._windowAnimations?.disable();
+        this._windowAnimations = null;
+
+        this._settingsIntegration?.disable();
+        this._settingsIntegration = null;
 
         this._surfaceManager?.destroy();
         this._surfaceManager = null;

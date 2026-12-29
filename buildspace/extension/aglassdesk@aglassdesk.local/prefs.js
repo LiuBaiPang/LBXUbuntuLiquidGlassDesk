@@ -1,9 +1,13 @@
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import { PRESETS } from './lib/constants.js';
+import { syncGtkWindowGlassCss } from './lib/gtkGlassSync.js';
 
 function addSwitchRow(group, settings, key, title, subtitle) {
     const row = new Adw.SwitchRow({ title, subtitle });
@@ -12,23 +16,24 @@ function addSwitchRow(group, settings, key, title, subtitle) {
     return row;
 }
 
-function addSliderRow(group, settings, key, title, subtitle, min, max, step, digits = 2) {
+function addSliderRow(group, settings, key, title, subtitle, min, max, step, digits = 2, isInt = false) {
+    const current = isInt ? settings.get_int(key) : settings.get_double(key);
     const adj = new Gtk.Adjustment({
         lower: min,
         upper: max,
         step_increment: step,
         page_increment: step * 5,
-        value: settings.get_double(key),
+        value: current,
     });
 
     const scale = new Gtk.Scale({
         orientation: Gtk.Orientation.HORIZONTAL,
         adjustment: adj,
-        digits,
+        digits: isInt ? 0 : digits,
         draw_value: true,
         value_pos: Gtk.PositionType.RIGHT,
         hexpand: true,
-        width_request: 220,
+        width_request: 210,
         valign: Gtk.Align.CENTER,
     });
 
@@ -36,12 +41,15 @@ function addSliderRow(group, settings, key, title, subtitle, min, max, step, dig
     adj.connect('value-changed', () => {
         if (updatingFromSetting)
             return;
-        settings.set_double(key, adj.get_value());
+        if (isInt)
+            settings.set_int(key, Math.round(adj.get_value()));
+        else
+            settings.set_double(key, adj.get_value());
     });
 
     settings.connect(`changed::${key}`, () => {
         updatingFromSetting = true;
-        adj.set_value(settings.get_double(key));
+        adj.set_value(isInt ? settings.get_int(key) : settings.get_double(key));
         updatingFromSetting = false;
     });
 
@@ -51,22 +59,89 @@ function addSliderRow(group, settings, key, title, subtitle, min, max, step, dig
     return row;
 }
 
+function addComboRow(group, settings, key, title, subtitle, values, labels) {
+    const row = new Adw.ComboRow({
+        title,
+        subtitle,
+        model: Gtk.StringList.new(labels),
+    });
+    const sync = () => {
+        const idx = Math.max(0, values.indexOf(settings.get_string(key)));
+        if (row.get_selected() !== idx)
+            row.set_selected(idx);
+    };
+    sync();
+    row.connect('notify::selected', () => {
+        const val = values[row.get_selected()] ?? values[0];
+        if (settings.get_string(key) !== val)
+            settings.set_string(key, val);
+    });
+    settings.connect(`changed::${key}`, sync);
+    group.add(row);
+    return row;
+}
+
+function prettifyWallpaperTitle(filename) {
+    return filename
+        .replace(/\.(jpe?g|png|webp)$/i, '')
+        .replace(/^\d+-/, '')
+        .replace(/-/g, ' ');
+}
+
+function listWallpaperFiles(dirPath) {
+    const results = [];
+    if (!dirPath || !GLib.file_test(dirPath, GLib.FileTest.IS_DIR))
+        return results;
+
+    try {
+        const dir = Gio.File.new_for_path(dirPath);
+        const enumerator = dir.enumerate_children(
+            'standard::name,standard::type',
+            Gio.FileQueryInfoFlags.NONE,
+            null
+        );
+        let info;
+        while ((info = enumerator.next_file(null)) !== null) {
+            if (info.get_file_type() !== Gio.FileType.REGULAR)
+                continue;
+            const name = info.get_name();
+            if (/\.(jpe?g|png|webp)$/i.test(name)) {
+                results.push({
+                    name,
+                    path: GLib.build_filenamev([dirPath, name]),
+                });
+            }
+        }
+        enumerator.close(null);
+    } catch (e) {
+        console.warn(`AGlassDesk prefs: failed scanning ${dirPath}: ${e}`);
+    }
+
+    results.sort((a, b) => a.name.localeCompare(b.name));
+    return results;
+}
+
 export default class AGlassDeskPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        window.set_default_size(660, 760);
-        window.set_title('AGlassDesk 2.0 · macOS 27 液态玻璃设置');
+        const desktopInterface = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
+        const bgSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.background' });
 
-        // Page 1: macOS 27 Master Controls & Optical Shader
+        window.set_default_size(720, 800);
+        window.set_title('AGlassDesk 3.0 · macOS 27 液态玻璃、光效、壁纸与动画设置');
+
+        // =====================================================================
+        // Page 1: 透明度与光效 (macOS 27 Liquid Glass & Application Window Glass)
+        // =====================================================================
         const mainPage = new Adw.PreferencesPage({
-            title: 'macOS 27 液态玻璃',
+            title: '透明度与光效',
             icon_name: 'applications-graphics-symbolic',
         });
         window.add(mainPage);
 
         const generalGroup = new Adw.PreferencesGroup({
-            title: 'macOS 27 外观总控 (Golden Gate × LBX Liquid Glass)',
-            description: '所有滑块与开关实时生效，无需重新登录。',
+            title: 'macOS 27 液态玻璃总控 (Golden Gate × LBX Liquid Glass)',
+            description: '滑块与开关全部实时生效（控制中心右上角亦内置快捷通透度滑块）。',
         });
         mainPage.add(generalGroup);
 
@@ -74,16 +149,15 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
             generalGroup,
             settings,
             'enabled',
-            '启用液态玻璃引擎',
-            '一键开启或暂时关闭全部 GLSL 光学透镜着色器与覆层样式'
+            '启用液态玻璃光学引擎',
+            '开启或关闭全桌面与窗口底层的双通道高斯模糊 + 圆弧透镜折射着色器'
         );
 
-        // macOS 27 signature Clear <-> Frosted master slider
         addSliderRow(
             generalGroup,
             settings,
             'glass-clarity',
-            '玻璃通透度 / 磨砂感 (macOS 27)',
+            '全局玻璃通透度 / 折射感',
             '向左更柔光磨砂（高对比阅读），向右更清透强折射（水晶透镜）',
             0.0,
             1.0,
@@ -95,21 +169,75 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
             generalGroup,
             settings,
             'pointer-light',
-            '指针跟随局部反光 (LBX 触点高光)',
-            '鼠标掠过 Dock、控制中心、菜单与小组件时产生随动径向镜面高光'
+            '指针跟随局部镜面反光 (LBX 触点高光)',
+            '鼠标掠过设置侧栏、终端顶栏、Dock、控制中心与菜单时产生径向随动高光'
         );
 
-        // Preset selector
+        // Application Window Liquid Glass Group
+        const winGlassGroup = new Adw.PreferencesGroup({
+            title: '应用窗口液态玻璃 (设置左侧 · 文件左侧 · 终端顶部)',
+            description: '在半透明 GTK4/GTK3 侧边栏与终端标题栏底层实时渲染 289 点双通道高斯柔焦与边缘透镜折射。',
+        });
+        mainPage.add(winGlassGroup);
+
+        addSwitchRow(
+            winGlassGroup,
+            settings,
+            'enable-window-glass',
+            '启用应用窗口底层液态玻璃折射与光效',
+            '消除窗口半透明侧栏背后的生硬文字透出，叠加真实玻璃折射斜边与光泽'
+        );
+
+        addComboRow(
+            winGlassGroup,
+            settings,
+            'window-glass-mode',
+            '窗口玻璃覆盖范围',
+            '智能模式自动覆盖设置、文件、终端及所有 GTK 软件并跳过全屏浏览器/IDE 以节省显卡功耗',
+            ['smart', 'all'],
+            [
+                '智能识别 (设置 / 文件 / 终端 / 系统应用 · 推荐)',
+                '全部普通窗口与对话框 (All Windows)',
+            ]
+        );
+
+        addSliderRow(
+            winGlassGroup,
+            settings,
+            'window-sidebar-opacity',
+            '设置侧栏 / 文件侧栏 / 终端顶栏着色浓度',
+            '向左更清透（凸显底层液态玻璃折射光效），向右更实色稳重（新开窗口或重绘即同步）',
+            0.08,
+            0.78,
+            0.02,
+            2
+        );
+
+        // Live sync GTK4/GTK3/Terminal CSS whenever window-sidebar-opacity changes in prefs
+        settings.connect('changed::window-sidebar-opacity', () => {
+            const mode = settings.get_string('appearance-mode');
+            const isDark = mode === 'dark' ||
+                (mode === 'auto' && desktopInterface.get_string('color-scheme') !== 'prefer-light');
+            syncGtkWindowGlassCss({
+                isDark,
+                sidebarOpacity: settings.get_double('window-sidebar-opacity'),
+            });
+        });
+
+        // Preset, Theme & Quality Tier Group
+        const presetGroup = new Adw.PreferencesGroup({
+            title: '光学材质预设与渲染档位',
+        });
+        mainPage.add(presetGroup);
+
         const presetKeys = Object.keys(PRESETS);
         const presetLabels = presetKeys.map(k => PRESETS[k].label);
-        const presetModel = Gtk.StringList.new(presetLabels);
         const presetRow = new Adw.ComboRow({
             title: '光学材质预设',
-            subtitle: '一键套用 macOS 27 / LBX 校准过的参数组合',
-            model: presetModel,
+            subtitle: '一键套用 macOS 27 / LBX 校准参数组合',
+            model: Gtk.StringList.new(presetLabels),
         });
-        const currentPreset = settings.get_string('preset');
-        presetRow.set_selected(Math.max(0, presetKeys.indexOf(currentPreset)));
+        presetRow.set_selected(Math.max(0, presetKeys.indexOf(settings.get_string('preset'))));
         presetRow.connect('notify::selected', () => {
             const key = presetKeys[presetRow.get_selected()];
             if (!key || !PRESETS[key])
@@ -124,89 +252,224 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
                     settings.set_double(pKey, pVal);
             }
         });
-        generalGroup.add(presetRow);
+        presetGroup.add(presetRow);
 
-        // Appearance mode
-        const appearanceValues = ['auto', 'dark', 'light'];
-        const appearanceRow = new Adw.ComboRow({
-            title: '玻璃明暗主题',
-            subtitle: '自动跟随系统明暗，或固定深色暗夜水晶 / 浅色冰透石英',
-            model: Gtk.StringList.new([
-                '跟随系统明暗 (Auto)',
-                '深色暗夜水晶 (Dark)',
-                '浅色冰透石英 (Light)',
-            ]),
-        });
-        const syncAppearanceRow = () => {
-            const idx = Math.max(0, appearanceValues.indexOf(settings.get_string('appearance-mode')));
-            if (appearanceRow.get_selected() !== idx)
-                appearanceRow.set_selected(idx);
-        };
-        syncAppearanceRow();
-        appearanceRow.connect('notify::selected', () => {
-            const val = appearanceValues[appearanceRow.get_selected()] ?? 'auto';
-            if (settings.get_string('appearance-mode') !== val)
-                settings.set_string('appearance-mode', val);
-        });
-        settings.connect('changed::appearance-mode', syncAppearanceRow);
-        generalGroup.add(appearanceRow);
-
-        // 3-Tier Rendering Quality (Ultra / Standard / Lite)
-        const modeValues = ['dynamic', 'eco', 'lite'];
-        const modeRow = new Adw.ComboRow({
-            title: '渲染质量档位 (Ultra / Standard / Lite)',
-            subtitle: '系统开启“高对比度”时也会自动无损切换为 Lite 档位',
-            model: Gtk.StringList.new([
-                'Ultra · 全光学透镜折射 + 色散 + 随动高光',
-                'Standard · 省电轻量化玻璃 (适合电池续航)',
-                'Lite · 高对比实色磨砂降级档',
-            ]),
-        });
-        modeRow.set_selected(Math.max(0, modeValues.indexOf(settings.get_string('backdrop-mode'))));
-        modeRow.connect('notify::selected', () => {
-            const val = modeValues[modeRow.get_selected()] ?? 'dynamic';
-            settings.set_string('backdrop-mode', val);
-        });
-        generalGroup.add(modeRow);
-
-        addSwitchRow(
-            generalGroup,
+        addComboRow(
+            presetGroup,
             settings,
-            'manage-shell-theme',
-            '自动接管 MacTahoe Shell 主题',
-            '无需额外安装 User Themes 扩展，自动加载深/浅色顶栏与控制中心样式'
+            'appearance-mode',
+            '玻璃明暗主题',
+            '自动跟随系统明暗，或固定深色暗夜水晶 / 浅色冰透石英',
+            ['auto', 'dark', 'light'],
+            [
+                '跟随系统明暗 (Auto)',
+                '深色暗夜水晶 (Dark Crystal)',
+                '浅色冰透石英 (Light Quartz)',
+            ]
+        );
+
+        addComboRow(
+            presetGroup,
+            settings,
+            'backdrop-mode',
+            '渲染质量档位 (Ultra / Standard / Lite)',
+            '开启无障碍“高对比度”时自动无损降级为 Lite 档',
+            ['dynamic', 'eco', 'lite'],
+            [
+                'Ultra · 全光学透镜折射 + 双通高斯 + 色散 + 随动高光',
+                'Standard · 轻量化省电玻璃 (适合电池续航)',
+                'Lite · 高对比实色磨砂降级档',
+            ]
         );
 
         // Fine-Grained Optical Sliders Group
         const opticsGroup = new Adw.PreferencesGroup({
-            title: '高级光学透镜参数 (GLSL Shader)',
-            description: '微调圆弧折射边宽、Vogel 黄金角柔焦、光谱色散与镜面高光。',
+            title: '高级 GLSL 光学透镜参数',
+            description: '精细调节圆弧折射斜边、双通道高斯磨砂半径、光谱色散与 127° 石英高光。',
         });
         mainPage.add(opticsGroup);
 
-        addSliderRow(opticsGroup, settings, 'refraction-strength', '透镜折射强度', '边缘圆弧曲率对背景图案的光线弯曲量', 0.0, 1.5, 0.05, 2);
-        addSliderRow(opticsGroup, settings, 'bezel-width', '折射斜边宽度 (px)', '控件外圈弧面透镜折射带宽度（中心保持平坦不扭曲文字）', 4.0, 64.0, 1.0, 0);
-        addSliderRow(opticsGroup, settings, 'blur-radius', '柔焦磨砂半径 (px)', '12 点黄金角螺旋采样柔化半径', 0.0, 36.0, 1.0, 0);
-        addSliderRow(opticsGroup, settings, 'chromatic-dispersion', 'RGB 光谱微色散', '弯曲边角处的红蓝三通道微分离度', 0.0, 1.0, 0.02, 2);
-        addSliderRow(opticsGroup, settings, 'fresnel-gloss', '127° 玻璃光泽与内亮边', '玻璃本体斜向光泽与 1px 镜面内描边强度', 0.0, 1.5, 0.05, 2);
-        addSliderRow(opticsGroup, settings, 'specular-strength', '定向角部高光', '左上主光源与对角高光辉度', 0.0, 1.5, 0.05, 2);
-        addSliderRow(opticsGroup, settings, 'edge-glow', '边缘彩光溢散', '提取下方鲜艳色彩点亮玻璃斜边', 0.0, 1.0, 0.02, 2);
-        addSliderRow(opticsGroup, settings, 'tint-opacity', '基础着色浓度', '深色蓝宝石灰 / 浅色石英白底色浓度', 0.0, 0.85, 0.02, 2);
-        addSliderRow(opticsGroup, settings, 'inner-shadow', '背光边内阴影', '对角内侧微暗边与立体厚度感', 0.0, 1.0, 0.02, 2);
+        addSliderRow(opticsGroup, settings, 'refraction-strength', '透镜折射强度', '圆弧边缘对背景图像与色块的光线弯曲程度', 0.0, 1.5, 0.05, 2);
+        addSliderRow(opticsGroup, settings, 'bezel-width', '折射斜边宽度 (px)', '玻璃外沿弧面透镜带宽度（中心平坦不扭曲正文）', 4.0, 64.0, 1.0, 0);
+        addSliderRow(opticsGroup, settings, 'blur-radius', '双通道高斯磨砂半径 (px)', '289 等效采样点柔化半径，彻底消除细碎文字重影', 0.0, 36.0, 1.0, 0);
+        addSliderRow(opticsGroup, settings, 'chromatic-dispersion', 'RGB 光谱微色散', '弯曲边角处的红蓝光谱微分离度', 0.0, 1.0, 0.02, 2);
+        addSliderRow(opticsGroup, settings, 'fresnel-gloss', '127° 玻璃光泽与镜面亮边', '玻璃斜向石英光泽与 1px 镜面内描边强度', 0.0, 1.5, 0.05, 2);
+        addSliderRow(opticsGroup, settings, 'specular-strength', '定向角部高光', '左上主光源角部辉度', 0.0, 1.5, 0.05, 2);
+        addSliderRow(opticsGroup, settings, 'edge-glow', '边缘彩光溢散', '提取下方高饱和色彩点亮玻璃斜边', 0.0, 1.0, 0.02, 2);
+        addSliderRow(opticsGroup, settings, 'tint-opacity', '基础玻璃底色浓度', '深色蓝宝石灰 / 浅色石英白底色占比', 0.0, 0.85, 0.02, 2);
+        addSliderRow(opticsGroup, settings, 'inner-shadow', '背光边立体内阴影', '右下对角微暗边与玻璃厚度感', 0.0, 1.0, 0.02, 2);
 
-        // Page 2: Surfaces, Widgets & Geometry
+        // =====================================================================
+        // Page 2: 苹果官方壁纸库 (/media/lbx/系统/Users/wo121/Pictures/MACwallpaper)
+        // =====================================================================
+        const wpPage = new Adw.PreferencesPage({
+            title: '苹果官方壁纸',
+            icon_name: 'preferences-desktop-wallpaper-symbolic',
+        });
+        window.add(wpPage);
+
+        const wpDir = settings.get_string('wallpaper-dir');
+        const wpHeaderGroup = new Adw.PreferencesGroup({
+            title: 'Apple 官方 macOS 4K 壁纸库',
+            description: `壁纸目录：${wpDir}（同时已注册进系统「设置 -> 外观」供随时切换）`,
+        });
+        wpPage.add(wpHeaderGroup);
+
+        const openDirRow = new Adw.ActionRow({
+            title: '打开 MACwallpaper 壁纸文件夹',
+            subtitle: wpDir,
+        });
+        const openDirBtn = new Gtk.Button({
+            label: '在文件中打开',
+            valign: Gtk.Align.CENTER,
+        });
+        openDirBtn.connect('clicked', () => {
+            try {
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(wpDir).get_uri(), null);
+            } catch (e) {
+                console.warn(`AGlassDesk: open wallpaper folder failed: ${e}`);
+            }
+        });
+        openDirRow.add_suffix(openDirBtn);
+        wpHeaderGroup.add(openDirRow);
+
+        const wpListGroup = new Adw.PreferencesGroup({
+            title: '点击「设为壁纸」立即应用到桌面与 Launchpad 概览背景',
+        });
+        wpPage.add(wpListGroup);
+
+        const wpFiles = listWallpaperFiles(wpDir);
+        if (wpFiles.length === 0) {
+            wpListGroup.add(new Adw.ActionRow({
+                title: '未在指定目录检测到壁纸文件',
+                subtitle: '请检查磁盘挂载路径是否已就绪。',
+            }));
+        } else {
+            const buttons = [];
+            const updateActiveLabels = () => {
+                const curUri = bgSettings.get_string('picture-uri-dark') || bgSettings.get_string('picture-uri');
+                for (const { btn, uri } of buttons) {
+                    const active = curUri === uri;
+                    btn.set_label(active ? '✓ 当前壁纸' : '设为壁纸');
+                    if (active)
+                        btn.add_css_class('suggested-action');
+                    else
+                        btn.remove_css_class('suggested-action');
+                }
+            };
+
+            for (const wf of wpFiles) {
+                const uri = Gio.File.new_for_path(wf.path).get_uri();
+                const row = new Adw.ActionRow({
+                    title: prettifyWallpaperTitle(wf.name),
+                    subtitle: wf.name,
+                });
+
+                try {
+                    const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(wf.path, 152, 88, true);
+                    const texture = Gdk.Texture.new_for_pixbuf(pixbuf);
+                    const pic = Gtk.Picture.new_for_paintable(texture);
+                    pic.set_size_request(136, 78);
+                    pic.set_content_fit(Gtk.ContentFit.COVER);
+                    pic.set_margin_top(6);
+                    pic.set_margin_bottom(6);
+                    row.add_prefix(pic);
+                } catch {
+                    // Fallback icon if thumbnail decode fails
+                }
+
+                const applyBtn = new Gtk.Button({
+                    label: '设为壁纸',
+                    valign: Gtk.Align.CENTER,
+                });
+                applyBtn.connect('clicked', () => {
+                    bgSettings.set_string('picture-uri', uri);
+                    bgSettings.set_string('picture-uri-dark', uri);
+                    bgSettings.set_string('picture-options', 'zoom');
+                    updateActiveLabels();
+                });
+                row.add_suffix(applyBtn);
+                wpListGroup.add(row);
+                buttons.push({ btn: applyBtn, uri });
+            }
+
+            updateActiveLabels();
+            bgSettings.connect('changed::picture-uri-dark', updateActiveLabels);
+        }
+
+        // =====================================================================
+        // Page 3: macOS 窗口动画 (Open / Close / Magic Lamp Genie)
+        // =====================================================================
+        const animPage = new Adw.PreferencesPage({
+            title: 'macOS 窗口动画',
+            icon_name: 'preferences-system-windows-symbolic',
+        });
+        window.add(animPage);
+
+        const animGroup = new Adw.PreferencesGroup({
+            title: 'macOS 原生窗口开合与神奇灯 (Genie) 动画',
+            description: '接管软件启动弹出、关闭消失与最小化吸入底部 Dock 图标的动态曲线。',
+        });
+        animPage.add(animGroup);
+
+        addSwitchRow(
+            animGroup,
+            settings,
+            'enable-window-animations',
+            '启用 macOS 窗口动画引擎',
+            '关闭后立即恢复 Ubuntu 默认窗口过渡'
+        );
+
+        addComboRow(
+            animGroup,
+            settings,
+            'close-animation-style',
+            '软件关闭动画风格',
+            '选择点击右上角红色关闭按钮时的苹果窗口消失动画',
+            ['macos-genie', 'macos-spring'],
+            [
+                'macOS 神奇灯曲面漏斗吸入 Dock (Genie · 经典苹果动效)',
+                'macOS Aqua 灵动弹性收缩下沉渐隐 (Spring Scale)',
+            ]
+        );
+
+        addSwitchRow(
+            animGroup,
+            settings,
+            'enable-magic-lamp',
+            '最小化 / 还原使用 macOS 神奇灯曲面变形 (Genie Effect)',
+            '点击黄色最小化按钮时将窗口沿 S 形曲面实时吸入底部对应 Dock 图标'
+        );
+
+        addSliderRow(
+            animGroup,
+            settings,
+            'animation-duration',
+            '窗口动画时长 (毫秒)',
+            '默认 290ms 兼顾丝滑跟手与清晰曲面轨迹',
+            120,
+            600,
+            10,
+            0,
+            true
+        );
+
+        // =====================================================================
+        // Page 4: 组件覆盖与圆角形态
+        // =====================================================================
         const surfacePage = new Adw.PreferencesPage({
-            title: '组件覆盖与桌面小组件',
+            title: '组件与圆角',
             icon_name: 'preferences-desktop-display-symbolic',
         });
         window.add(surfacePage);
 
         const targetGroup = new Adw.PreferencesGroup({
-            title: '全桌面液态玻璃覆盖范围',
-            description: '支持按区域独立开关光学玻璃材质。',
+            title: '桌面组件液态玻璃覆盖范围',
+            description: '支持按区域独立开关光学玻璃材质与设置快捷入口。',
         });
         surfacePage.add(targetGroup);
 
+        addSwitchRow(targetGroup, settings, 'enable-settings-overlay', '在系统「设置」与「控制中心」显示液态玻璃快捷入口', '在系统设置标题栏显示“✨ 液态玻璃·透明度与光效”按钮，并在右上角控制中心显示通透度滑块');
         addSwitchRow(targetGroup, settings, 'enable-desktop-widgets', 'macOS 27 桌面液态玻璃小组件', '在壁纸左侧显示实时折射的时钟日期与系统性能玻璃卡片');
         addSwitchRow(targetGroup, settings, 'enable-panel', '顶部苹果菜单栏', '为顶部状态栏启用通透柔焦玻璃');
         addSwitchRow(targetGroup, settings, 'enable-dock', '底部悬浮胶囊 Dock', '为底部常驻 Dock 启用高折射液态玻璃胶囊');
@@ -215,10 +478,10 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         addSwitchRow(targetGroup, settings, 'enable-menus', '全局下拉菜单 / 右键菜单 / 模态对话框 / 应用文件夹', '为顶栏菜单、Dock 右键菜单、关机弹窗与文件夹弹窗启用液态玻璃');
         addSwitchRow(targetGroup, settings, 'enable-osd', '音量亮度 OSD / 通知横幅 / Alt+Tab 切换器', '为所有系统浮层提示启用液态玻璃');
         addSwitchRow(targetGroup, settings, 'enable-overview', 'Launchpad 应用网格与概览背景模糊', '打开活动概览与应用网格时呈现苹果 Launchpad 全屏彩透模糊');
+        addSwitchRow(targetGroup, settings, 'manage-shell-theme', '自动接管 MacTahoe Shell 主题', '自动加载深/浅色顶栏与控制中心样式');
 
         const shapeGroup = new Adw.PreferencesGroup({
             title: '形态与圆角曲率',
-            description: '统一遵循 macOS 27 圆角规范。',
         });
         surfacePage.add(shapeGroup);
 

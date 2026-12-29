@@ -1,23 +1,16 @@
 import Cogl from 'gi://Cogl';
 import GLib from 'gi://GLib';
 
-let cachedSnippet = null;
-let cachedSource = null;
+let cachedGlassSnippet = null;
+let cachedBlurSnippet = null;
+let cachedGenieSnippet = null;
 
-/**
- * Load the Liquid Glass GLSL source file relative to the extension root.
- */
-export function loadShaderSource(extensionDir) {
-    if (cachedSource !== null)
-        return cachedSource;
-
-    const shaderPath = GLib.build_filenamev([extensionDir, 'shaders', 'liquid-glass.glsl']);
+function readShaderFile(extensionDir, filename) {
+    const shaderPath = GLib.build_filenamev([extensionDir, 'shaders', filename]);
     const [ok, bytes] = GLib.file_get_contents(shaderPath);
     if (!ok)
         throw new Error(`AGlassDesk: failed to load shader from ${shaderPath}`);
-
-    cachedSource = new TextDecoder('utf-8').decode(bytes);
-    return cachedSource;
+    return new TextDecoder('utf-8').decode(bytes);
 }
 
 /**
@@ -53,14 +46,11 @@ export function splitFragmentShader(source) {
     };
 }
 
-/**
- * Create (and cache) the Cogl.Snippet for Cogl-14 (GNOME Shell 46).
- */
 export function getLiquidGlassSnippet(extensionDir) {
-    if (cachedSnippet !== null)
-        return cachedSnippet;
+    if (cachedGlassSnippet !== null)
+        return cachedGlassSnippet;
 
-    const source = loadShaderSource(extensionDir);
+    const source = readShaderFile(extensionDir, 'liquid-glass.glsl');
     const { declarations, body } = splitFragmentShader(source);
 
     const snippet = Cogl.Snippet.new(
@@ -69,8 +59,42 @@ export function getLiquidGlassSnippet(extensionDir) {
         null
     );
     snippet.set_replace('aglass_fragment_main();');
-    cachedSnippet = snippet;
-    return cachedSnippet;
+    cachedGlassSnippet = snippet;
+    return cachedGlassSnippet;
+}
+
+export function getGaussianBlurSnippet(extensionDir) {
+    if (cachedBlurSnippet !== null)
+        return cachedBlurSnippet;
+
+    const source = readShaderFile(extensionDir, 'gaussian-blur.glsl');
+    const { declarations, body } = splitFragmentShader(source);
+
+    const snippet = Cogl.Snippet.new(
+        Cogl.SnippetHook.FRAGMENT,
+        `${declarations}\nvoid aglass_blur_main() {\n${body}\n}`,
+        null
+    );
+    snippet.set_replace('aglass_blur_main();');
+    cachedBlurSnippet = snippet;
+    return cachedBlurSnippet;
+}
+
+export function getGenieSnippet(extensionDir) {
+    if (cachedGenieSnippet !== null)
+        return cachedGenieSnippet;
+
+    const source = readShaderFile(extensionDir, 'genie.glsl');
+    const { declarations, body } = splitFragmentShader(source);
+
+    const snippet = Cogl.Snippet.new(
+        Cogl.SnippetHook.FRAGMENT,
+        `${declarations}\nvoid aglass_genie_main() {\n${body}\n}`,
+        null
+    );
+    snippet.set_replace('aglass_genie_main();');
+    cachedGenieSnippet = snippet;
+    return cachedGenieSnippet;
 }
 
 /**

@@ -13,9 +13,13 @@ EXT_SCHEMA_ID="org.gnome.shell.extensions.aglassdesk"
 USER_THEMES_DIR="${HOME}/.themes"
 USER_ICONS_DIR="${HOME}/.local/share/icons"
 USER_BG_DIR="${HOME}/.local/share/backgrounds/aglassdesk"
+USER_BG_PROPS_DIR="${HOME}/.local/share/gnome-background-properties"
+USER_APPS_DIR="${HOME}/.local/share/applications"
 USER_EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${EXT_UUID}"
 USER_GTK4_DIR="${HOME}/.config/gtk-4.0"
+USER_GTK3_DIR="${HOME}/.config/gtk-3.0"
 BACKUP_ROOT="${HOME}/.local/share/aglassdesk/backups"
+MAC_WALLPAPER_DIR="/media/lbx/系统/Users/wo121/Pictures/MACwallpaper"
 
 ag_info()  { printf '\033[1;34m[AGlassDesk]\033[0m %s\n' "$*"; }
 ag_ok()    { printf '\033[1;32m[   OK    ]\033[0m %s\n' "$*"; }

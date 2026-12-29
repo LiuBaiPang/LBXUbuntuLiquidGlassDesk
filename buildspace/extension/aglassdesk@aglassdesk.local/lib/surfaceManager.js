@@ -8,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { DesktopWidgetsManager } from './desktopWidgets.js';
 import { GlassSurface } from './glassSurface.js';
+import { WindowGlassManager } from './windowGlassManager.js';
 
 // macOS 27 menu bar: translucent soft glass without heavy edge bending
 const MENUBAR_OVERRIDES = Object.freeze({
@@ -75,6 +76,13 @@ export class SurfaceManager {
             () => this._effectiveBackdropMode()
         );
 
+        this._windowGlass = new WindowGlassManager(
+            extensionDir,
+            settings,
+            () => this._currentParams(),
+            () => this._effectiveBackdropMode()
+        );
+
         this._a11y = new Gio.Settings({ schema_id: 'org.gnome.desktop.a11y.interface' });
         this._a11yId = this._a11y.connect('changed::high-contrast', () => this.updateAllParams());
 
@@ -133,8 +141,13 @@ export class SurfaceManager {
         this._syncDynamicSurfaces();
         this._syncOverview();
         this._syncDesktopWidgets();
+        this._syncWindowGlass();
         this._watchDynamicGroups();
         this._syncPointerTracking();
+    }
+
+    get windowGlassManager() {
+        return this._windowGlass;
     }
 
     updateAllParams() {
@@ -149,6 +162,7 @@ export class SurfaceManager {
         }
 
         this._widgets.updateParams(params, mode);
+        this._windowGlass.updateParams(params, mode);
         this._updateShapes();
         this._updateOverviewEffect();
         this._syncPointerTracking();
@@ -161,6 +175,7 @@ export class SurfaceManager {
             ...this._osdSurfaces.values(),
             ...this._dynamicSurfaces.values(),
             ...this._widgets.surfaces,
+            ...this._windowGlass.surfaces,
         ];
     }
 
@@ -499,8 +514,16 @@ export class SurfaceManager {
         // 3. Scan Notification Banners in Main.messageTray
         if (wantOsd && Main.messageTray?._bannerBin) {
             const banner = findChildWithStyleClass(Main.messageTray._bannerBin, 'notification-banner', 3);
-            if (banner)
+            if (banner) {
+                // Ensure St.Button child vbox fills the full 34em horizontal card width (prevents 1-char vertical wrap)
+                banner.x_align = Clutter.ActorAlign.CENTER;
+                const vbox = banner.get_child?.() ?? banner.child;
+                if (vbox) {
+                    vbox.x_expand = true;
+                    vbox.x_align = Clutter.ActorAlign.FILL;
+                }
                 attachOnce(banner, 'notification-banner', 'aglass-banner-surface', 22.0);
+            }
         }
     }
 
@@ -630,6 +653,13 @@ export class SurfaceManager {
             this._widgets.disable();
     }
 
+    _syncWindowGlass() {
+        if (this._settings.get_boolean('enable-window-glass'))
+            this._windowGlass.enable();
+        else
+            this._windowGlass.disable();
+    }
+
     _watchDynamicGroups() {
         if (this._groupSignals.length > 0)
             return;
@@ -696,6 +726,7 @@ export class SurfaceManager {
         }
 
         this._widgets.disable();
+        this._windowGlass.disable();
         this._removeOverviewEffect();
         Main.panel?.remove_style_class_name('aglass-panel-floating');
     }

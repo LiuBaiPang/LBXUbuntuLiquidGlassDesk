@@ -32,6 +32,7 @@ dconf dump /org/gnome/desktop/wm/preferences/  > "${DEST_DIR}/dconf-wm.ini" || t
 dconf dump /org/gnome/desktop/background/      > "${DEST_DIR}/dconf-background.ini" || true
 dconf dump /org/gnome/shell/                   > "${DEST_DIR}/dconf-shell.ini" || true
 dconf dump /org/gnome/shell/extensions/dash-to-dock/ > "${DEST_DIR}/dconf-dash-to-dock.ini" || true
+dconf dump /org/gnome/terminal/legacy/profiles:/ > "${DEST_DIR}/dconf-terminal-profiles.ini" || true
 
 if [[ -d "${USER_GTK4_DIR}" ]]; then
   mkdir -p "${DEST_DIR}/gtk-4.0"
@@ -39,6 +40,14 @@ if [[ -d "${USER_GTK4_DIR}" ]]; then
   echo "existed=true" > "${DEST_DIR}/gtk4-state.txt"
 else
   echo "existed=false" > "${DEST_DIR}/gtk4-state.txt"
+fi
+
+if [[ -d "${USER_GTK3_DIR}" ]]; then
+  mkdir -p "${DEST_DIR}/gtk-3.0"
+  cp -a "${USER_GTK3_DIR}/." "${DEST_DIR}/gtk-3.0/"
+  echo "existed=true" > "${DEST_DIR}/gtk3-state.txt"
+else
+  echo "existed=false" > "${DEST_DIR}/gtk3-state.txt"
 fi
 
 {

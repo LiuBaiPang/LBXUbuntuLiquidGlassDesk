@@ -1,13 +1,13 @@
 {
   "uuid": "aglassdesk@aglassdesk.local",
   "name": "AGlassDesk Liquid Glass",
-  "description": "Native GNOME Shell 46 Liquid Glass engine with real-time GLSL Snell refraction, chromatic dispersion, Fresnel specular highlights, and macOS Tahoe dark/light shell integration.",
+  "description": "macOS 27 Golden Gate × LBX Liquid Glass 3.0 engine for GNOME Shell 46: real-time 2-pass Gaussian frosted blur, circular-arc GLSL lens refraction for Shell & application windows, Control Center & Settings integration, official Apple macOS wallpaper gallery, and macOS Genie/Spring window animations.",
   "shell-version": [
     "46"
   ],
-  "version": 1,
-  "version-name": "1.0.0",
+  "version": 3,
+  "version-name": "3.0.0",
   "settings-schema": "org.gnome.shell.extensions.aglassdesk",
   "gettext-domain": "aglassdesk",
-  "url": "https://local.aglassdesk"
+  "url": "https://github.com/LiuBaiPang/LBXUbuntuLiquidGlassDesk"
 }

@@ -71,10 +71,34 @@ fi
 
 ag_info "Switching AGlassDesk appearance to '${TARGET}' (${GTK_THEME}) ..."
 
-mkdir -p "${USER_GTK4_DIR}"
+mkdir -p "${USER_GTK4_DIR}" "${USER_GTK3_DIR}"
 rm -rf "${USER_GTK4_DIR}/assets" "${USER_GTK4_DIR}/windows-assets" \
-       "${USER_GTK4_DIR}/gtk.css" "${USER_GTK4_DIR}/gtk-dark.css"
+       "${USER_GTK4_DIR}/gtk.css" "${USER_GTK4_DIR}/gtk-dark.css" \
+       "${USER_GTK4_DIR}/aglass-window.css"
 cp -a "${GTK4_SRC}/." "${USER_GTK4_DIR}/"
+
+# Sync translucent GTK4 sidebars (Settings/Files), GTK3 headerbars (Terminal top), and GNOME Terminal RGBA profile
+SIDEBAR_OPACITY="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" window-sidebar-opacity 2>/dev/null || echo "0.24")"
+IS_DARK_BOOL="$([[ "${TARGET}" == "dark" ]] && echo "true" || echo "false")"
+SYNC_MODULE="${USER_EXT_DIR}/lib/gtkGlassSync.js"
+if [[ ! -f "${SYNC_MODULE}" ]]; then
+  SYNC_MODULE="${EXT_SRC_DIR}/lib/gtkGlassSync.js"
+fi
+python3 - "${SYNC_MODULE}" "${IS_DARK_BOOL}" "${SIDEBAR_OPACITY}" <<'PY'
+import subprocess, sys, tempfile, os
+mod_path, is_dark, opacity = sys.argv[1], sys.argv[2], sys.argv[3]
+script = f"""
+import {{ syncGtkWindowGlassCss }} from 'file://{mod_path}';
+syncGtkWindowGlassCss({{ isDark: {is_dark}, sidebarOpacity: {opacity} }});
+"""
+with tempfile.NamedTemporaryFile('w', suffix='.mjs', delete=False) as tf:
+    tf.write(script)
+    tmp = tf.name
+try:
+    subprocess.run(['gjs', '-m', tmp], check=False)
+finally:
+    os.unlink(tmp)
+PY
 
 gsettings set org.gnome.desktop.interface color-scheme "${COLOR_SCHEME}"
 gsettings set org.gnome.desktop.interface gtk-theme "${GTK_THEME}"

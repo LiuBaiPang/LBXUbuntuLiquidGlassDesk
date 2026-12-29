@@ -17,6 +17,7 @@ export class GlassSurface {
         this._extraStyleTarget = options.extraStyleTarget ?? null;
         this._extraStyleClass = options.extraStyleClass ?? null;
         this._paintActorContent = Boolean(options.paintActorContent ?? true);
+        this._hostWindowActor = options.hostWindowActor ?? null;
         this._backdropMode = options.backdropMode ?? 'dynamic';
         this._shape = {
             cornerRadius: options.cornerRadius ?? 24.0,
@@ -88,6 +89,7 @@ export class GlassSurface {
             ...this._shape,
             name: this._name,
             paintActorContent: this._paintActorContent,
+            hostWindowActor: this._hostWindowActor,
         });
         this._effect.updateParams(this._effectiveParams());
         this._actor.add_effect_with_name('aglassdesk-liquid-glass', this._effect);
@@ -162,6 +164,13 @@ export class GlassSurface {
             return;
         Object.assign(this._params, params);
         this._effect?.updateParams(this._effectiveParams());
+    }
+
+    queueRepaint() {
+        if (this._destroyed)
+            return;
+        this._actor?.queue_redraw();
+        this._effect?.queue_repaint();
     }
 
     destroy() {
