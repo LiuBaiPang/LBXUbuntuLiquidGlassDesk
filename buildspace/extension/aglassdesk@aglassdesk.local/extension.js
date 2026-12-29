@@ -1,5 +1,6 @@
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import { runDebugShots } from './lib/debugShots.js';
 import { SurfaceManager } from './lib/surfaceManager.js';
 import { ThemeManager } from './lib/themeManager.js';
 
@@ -9,8 +10,10 @@ const STRUCTURAL_KEYS = new Set([
     'enable-dock',
     'enable-quick-settings',
     'enable-date-menu',
+    'enable-menus',
     'enable-osd',
     'enable-overview',
+    'enable-desktop-widgets',
 ]);
 
 const THEME_KEYS = new Set([
@@ -53,7 +56,9 @@ export default class AGlassDeskExtension extends Extension {
         this._themeManager.apply();
         this._surfaceManager.syncAll();
         this._surfaceManager.updateAllParams();
-        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass active)');
+
+        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass 2.0 active)');
+        runDebugShots().catch(e => console.error(`AGlassDesk-debug: ${e}`));
     }
 
     disable() {

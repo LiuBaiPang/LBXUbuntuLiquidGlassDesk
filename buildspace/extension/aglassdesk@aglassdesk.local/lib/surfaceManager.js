@@ -1,14 +1,58 @@
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
+import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import { DesktopWidgetsManager } from './desktopWidgets.js';
 import { GlassSurface } from './glassSurface.js';
 
+// macOS 27 menu bar: translucent soft glass without heavy edge bending
+const MENUBAR_OVERRIDES = Object.freeze({
+    refraction: 0.10,
+    bezelWidth: 8.0,
+    dispersion: 0.0,
+    fresnel: 0.25,
+    specular: 0.15,
+    edgeGlow: 0.0,
+    innerShadow: 0.0,
+    blurRadius: 18.0,
+    tintOpacity: 0.16,
+});
+
+// Control Center & Popovers: clear observable lens rim + luminous glass body
+const CONTROL_CENTER_OVERRIDES = Object.freeze({
+    bezelWidth: 20.0,
+});
+
+// Calendar & Notifications: slightly calmer center for long notification lists
+const CALENDAR_OVERRIDES = Object.freeze({
+    bezelWidth: 18.0,
+});
+
+function findChildWithStyleClass(actor, className, maxDepth = 4) {
+    if (!actor || maxDepth < 0)
+        return null;
+    if (actor.has_style_class_name?.(className))
+        return actor;
+    for (const child of actor.get_children?.() ?? []) {
+        const hit = findChildWithStyleClass(child, className, maxDepth - 1);
+        if (hit)
+            return hit;
+    }
+    return null;
+}
+
 /**
- * Discovers GNOME Shell 46 UI surfaces (Top Panel, Ubuntu Dock / Dash-to-Dock,
- * Quick Settings, Calendar/Notifications, OSD, Overview) and manages their
- * Liquid Glass lifecycles cleanly without disrupting St.BoxLayout geometry.
+ * Discovers and manages ALL GNOME Shell 46 glass surfaces:
+ *  - Top Menu Bar, Bottom Floating Dock
+ *  - Control Center (Quick Settings), Calendar & Notifications (DateMenu)
+ *  - Universal Popup Menus (top-bar menus, Dock right-click, system/indicator menus)
+ *  - Modal Dialogs, Notification Banners, OSD, Alt+Tab Switcher, Launchpad App Folders
+ *  - Launchpad Overview blurred wallpaper backdrop
+ *  - macOS 27 Desktop Liquid Glass Widgets + Pointer-following radial specular light
  */
 export class SurfaceManager {
     constructor(extensionDir, settings, isDarkFn) {
@@ -19,31 +63,59 @@ export class SurfaceManager {
         this._surfaces = new Map();
         this._dockSurfaces = new Map();
         this._osdSurfaces = new Map();
-        this._overviewEffect = null;
-        this._overviewTarget = null;
-        this._uiGroupAddedId = 0;
-        this._uiGroupRemovedId = 0;
-        this._dockScanTimeoutId = 0;
+        this._dynamicSurfaces = new Map();
+
+        this._overviewBgGroup = null;
+        this._overviewBgManagers = [];
+        this._overviewMonitorsId = 0;
+
+        this._widgets = new DesktopWidgetsManager(
+            extensionDir,
+            () => this._currentParams(),
+            () => this._effectiveBackdropMode()
+        );
+
+        this._a11y = new Gio.Settings({ schema_id: 'org.gnome.desktop.a11y.interface' });
+        this._a11yId = this._a11y.connect('changed::high-contrast', () => this.updateAllParams());
+
+        this._groupSignals = [];
+        this._scanTimeoutId = 0;
+        this._pointerCaptureId = 0;
+    }
+
+    _effectiveBackdropMode() {
+        if (this._a11y?.get_boolean('high-contrast'))
+            return 'lite';
+        return this._settings.get_string('backdrop-mode');
     }
 
     _currentParams() {
+        // macOS 27 clarity slider (0.0 = heavily frosted .. 1.0 = ultra-clear crystal; 0.62 = balanced default)
+        const clarity = Math.max(0.0, Math.min(1.0, this._settings.get_double('glass-clarity')));
+        const baseRefraction = this._settings.get_double('refraction-strength');
+        const baseBlur = this._settings.get_double('blur-radius');
+        const baseTint = this._settings.get_double('tint-opacity');
+
+        // Interpolate around default 0.62 clarity so preset values remain exact at 0.62
+        const clarityDelta = clarity - 0.62;
+        const refraction = Math.max(0.0, Math.min(1.5, baseRefraction * (1.0 + clarityDelta * 0.55)));
+        const blurRadius = Math.max(0.0, Math.min(36.0, baseBlur * (1.0 - clarityDelta * 0.45)));
+        const tintOpacity = Math.max(0.05, Math.min(0.85, baseTint * (1.0 - clarityDelta * 0.72)));
+
         return {
-            refraction: this._settings.get_double('refraction-strength'),
+            refraction,
             bezelWidth: this._settings.get_double('bezel-width'),
-            blurRadius: this._settings.get_double('blur-radius'),
+            blurRadius,
             dispersion: this._settings.get_double('chromatic-dispersion'),
             fresnel: this._settings.get_double('fresnel-gloss'),
             specular: this._settings.get_double('specular-strength'),
             edgeGlow: this._settings.get_double('edge-glow'),
-            tintOpacity: this._settings.get_double('tint-opacity'),
+            tintOpacity,
             innerShadow: this._settings.get_double('inner-shadow'),
             isDark: this._isDarkFn(),
             opacity: 1.0,
+            lite: this._effectiveBackdropMode() === 'lite',
         };
-    }
-
-    _backdropMode() {
-        return this._settings.get_string('backdrop-mode');
     }
 
     syncAll() {
@@ -58,29 +130,66 @@ export class SurfaceManager {
         this._syncQuickSettings();
         this._syncDateMenu();
         this._syncOsd();
+        this._syncDynamicSurfaces();
         this._syncOverview();
-        this._watchUiGroup();
+        this._syncDesktopWidgets();
+        this._watchDynamicGroups();
+        this._syncPointerTracking();
     }
 
     updateAllParams() {
         const params = this._currentParams();
-        const mode = this._backdropMode();
+        const mode = this._effectiveBackdropMode();
 
-        for (const surface of this._surfaces.values()) {
-            surface.setBackdropMode(mode);
-            surface.updateParams(params);
-        }
-        for (const surface of this._dockSurfaces.values()) {
-            surface.setBackdropMode(mode);
-            surface.updateParams(params);
-        }
-        for (const surface of this._osdSurfaces.values()) {
-            surface.setBackdropMode(mode);
-            surface.updateParams(params);
+        for (const map of [this._surfaces, this._dockSurfaces, this._osdSurfaces, this._dynamicSurfaces]) {
+            for (const surface of map.values()) {
+                surface.setBackdropMode(mode);
+                surface.updateParams(params);
+            }
         }
 
+        this._widgets.updateParams(params, mode);
         this._updateShapes();
         this._updateOverviewEffect();
+        this._syncPointerTracking();
+    }
+
+    _allInteractiveSurfaces() {
+        return [
+            ...this._surfaces.values(),
+            ...this._dockSurfaces.values(),
+            ...this._osdSurfaces.values(),
+            ...this._dynamicSurfaces.values(),
+            ...this._widgets.surfaces,
+        ];
+    }
+
+    _syncPointerTracking() {
+        const want = this._settings.get_boolean('enabled') &&
+            this._settings.get_boolean('pointer-light') &&
+            this._effectiveBackdropMode() !== 'lite';
+
+        if (!want) {
+            if (this._pointerCaptureId && global.stage) {
+                global.stage.disconnect(this._pointerCaptureId);
+                this._pointerCaptureId = 0;
+            }
+            for (const s of this._allInteractiveSurfaces())
+                s.updatePointerFromStage(0, 0, false);
+            return;
+        }
+
+        if (this._pointerCaptureId || !global.stage)
+            return;
+
+        this._pointerCaptureId = global.stage.connect('captured-event', (_stage, event) => {
+            if (event.type() === Clutter.EventType.MOTION) {
+                const [mx, my] = event.get_coords();
+                for (const s of this._allInteractiveSurfaces())
+                    s.updatePointerFromStage(mx, my, true);
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
     }
 
     _updateShapes() {
@@ -146,10 +255,11 @@ export class SurfaceManager {
         const surface = new GlassSurface(this._extensionDir, {
             name: 'panel',
             actor: Main.panel,
+            overrides: MENUBAR_OVERRIDES,
             styleTarget: Main.panel,
             styleClass: 'aglass-panel',
             paintActorContent: true,
-            backdropMode: this._backdropMode(),
+            backdropMode: this._effectiveBackdropMode(),
             cornerRadius: floating ? this._settings.get_double('panel-corner-radius') : 0.0,
             cornersTop: floating,
             cornersBottom: floating,
@@ -160,7 +270,6 @@ export class SurfaceManager {
 
     _findDockBackgroundActors() {
         const found = new Set();
-
         if (Main.uiGroup) {
             for (const child of Main.uiGroup.get_children()) {
                 if (child.name === 'dashtodockContainer' ||
@@ -171,11 +280,9 @@ export class SurfaceManager {
                 }
             }
         }
-
         const overviewDashBg = Main.overview?.dash?._background;
         if (overviewDashBg)
             found.add(overviewDashBg);
-
         return found;
     }
 
@@ -189,7 +296,6 @@ export class SurfaceManager {
         }
 
         const actors = this._findDockBackgroundActors();
-
         for (const [actor, surface] of this._dockSurfaces.entries()) {
             if (!actors.has(actor)) {
                 surface.destroy();
@@ -199,7 +305,7 @@ export class SurfaceManager {
 
         const dockRadius = this._settings.get_double('dock-corner-radius');
         const params = this._currentParams();
-        const mode = this._backdropMode();
+        const mode = this._effectiveBackdropMode();
 
         for (const bgActor of actors) {
             if (this._dockSurfaces.has(bgActor))
@@ -220,7 +326,7 @@ export class SurfaceManager {
         }
     }
 
-    _syncPopoverSurface(key, settingKey, indicator) {
+    _syncPopoverSurface(key, settingKey, indicator, overrides) {
         const want = this._settings.get_boolean(settingKey);
         const existing = this._surfaces.get(key);
         if (!want) {
@@ -240,12 +346,13 @@ export class SurfaceManager {
         const surface = new GlassSurface(this._extensionDir, {
             name: key,
             actor: box,
+            overrides,
             styleTarget: box,
             styleClass: 'aglass-popup-surface',
             extraStyleTarget: menu.actor,
             extraStyleClass: 'aglass-boxpointer',
             paintActorContent: true,
-            backdropMode: this._backdropMode(),
+            backdropMode: this._effectiveBackdropMode(),
             cornerRadius: popupRadius,
             cornersTop: true,
             cornersBottom: true,
@@ -258,7 +365,8 @@ export class SurfaceManager {
         this._syncPopoverSurface(
             'quickSettings',
             'enable-quick-settings',
-            Main.panel?.statusArea?.quickSettings
+            Main.panel?.statusArea?.quickSettings,
+            CONTROL_CENTER_OVERRIDES
         );
     }
 
@@ -266,7 +374,8 @@ export class SurfaceManager {
         this._syncPopoverSurface(
             'dateMenu',
             'enable-date-menu',
-            Main.panel?.statusArea?.dateMenu
+            Main.panel?.statusArea?.dateMenu,
+            CALENDAR_OVERRIDES
         );
     }
 
@@ -282,7 +391,7 @@ export class SurfaceManager {
         const osdWindows = Main.osdWindowManager?._osdWindows ?? [];
         const popupRadius = this._settings.get_double('popup-corner-radius');
         const params = this._currentParams();
-        const mode = this._backdropMode();
+        const mode = this._effectiveBackdropMode();
 
         for (const osd of osdWindows) {
             const box = osd?._hbox ?? osd?._box;
@@ -304,6 +413,97 @@ export class SurfaceManager {
         }
     }
 
+    /**
+     * Universal glass attachment for ALL popup menus (top-bar dropdowns, Dock right-click,
+     * indicator menus), modal dialogs, notification banners, switcher lists, and app folders.
+     */
+    _syncDynamicSurfaces() {
+        const wantMenus = this._settings.get_boolean('enable-menus');
+        const wantOsd = this._settings.get_boolean('enable-osd');
+
+        if (!wantMenus && !wantOsd) {
+            for (const s of this._dynamicSurfaces.values())
+                s.destroy();
+            this._dynamicSurfaces.clear();
+            return;
+        }
+
+        const qsActor = Main.panel?.statusArea?.quickSettings?.menu?.actor;
+        const dmActor = Main.panel?.statusArea?.dateMenu?.menu?.actor;
+        const params = this._currentParams();
+        const mode = this._effectiveBackdropMode();
+        const popupRadius = this._settings.get_double('popup-corner-radius');
+
+        const attachOnce = (target, name, styleClass, radius, extraTarget = null, extraClass = null) => {
+            if (!target || this._dynamicSurfaces.has(target))
+                return;
+            const surface = new GlassSurface(this._extensionDir, {
+                name,
+                actor: target,
+                styleTarget: target,
+                styleClass,
+                extraStyleTarget: extraTarget,
+                extraStyleClass: extraClass,
+                paintActorContent: true,
+                backdropMode: mode,
+                cornerRadius: radius,
+                cornersTop: true,
+                cornersBottom: true,
+                params,
+                onDestroy: dead => this._dynamicSurfaces.delete(dead),
+            });
+            this._dynamicSurfaces.set(target, surface);
+        };
+
+        // 1. Scan Main.uiGroup for popup menus, switcher popups, app-folder dialogs, modals
+        for (const child of Main.uiGroup?.get_children() ?? []) {
+            if (child === qsActor || child === dmActor)
+                continue;
+
+            if (wantMenus && child.has_style_class_name?.('popup-menu-boxpointer')) {
+                const content = findChildWithStyleClass(child, 'popup-menu-content', 4);
+                if (content)
+                    attachOnce(content, 'popup-menu', 'aglass-menu-surface', 18.0, child, 'aglass-boxpointer');
+                continue;
+            }
+
+            if (wantMenus) {
+                const modal = findChildWithStyleClass(child, 'modal-dialog', 3);
+                if (modal) {
+                    attachOnce(modal, 'modal-dialog', 'aglass-modal-surface', popupRadius);
+                    continue;
+                }
+                const folder = findChildWithStyleClass(child, 'app-folder-dialog', 4);
+                if (folder) {
+                    attachOnce(folder, 'app-folder', 'aglass-folder-surface', 28.0);
+                    continue;
+                }
+            }
+
+            if (wantOsd) {
+                const switcher = findChildWithStyleClass(child, 'switcher-list', 3);
+                if (switcher)
+                    attachOnce(switcher, 'switcher', 'aglass-switcher-surface', 22.0);
+            }
+        }
+
+        // 2. Scan modalDialogGroup (Power Off / Log Out / Authentication dialogs)
+        if (wantMenus && Main.layoutManager?.modalDialogGroup) {
+            for (const child of Main.layoutManager.modalDialogGroup.get_children()) {
+                const modal = findChildWithStyleClass(child, 'modal-dialog', 4);
+                if (modal)
+                    attachOnce(modal, 'modal-dialog', 'aglass-modal-surface', popupRadius);
+            }
+        }
+
+        // 3. Scan Notification Banners in Main.messageTray
+        if (wantOsd && Main.messageTray?._bannerBin) {
+            const banner = findChildWithStyleClass(Main.messageTray._bannerBin, 'notification-banner', 3);
+            if (banner)
+                attachOnce(banner, 'notification-banner', 'aglass-banner-surface', 22.0);
+        }
+    }
+
     _syncOverview() {
         const want = this._settings.get_boolean('enable-overview');
         if (!want) {
@@ -312,117 +512,200 @@ export class SurfaceManager {
         }
 
         const target = Main.layoutManager?.overviewGroup;
-        if (!target || this._overviewEffect)
+        if (!target)
             return;
+
+        if (!this._overviewBgGroup) {
+            this._overviewBgGroup = new Clutter.Actor({
+                name: 'aglassdesk-launchpad-backdrop',
+                reactive: false,
+            });
+            target.insert_child_at_index(this._overviewBgGroup, 0);
+            this._overviewMonitorsId = Main.layoutManager.connect('monitors-changed', () => {
+                this._rebuildOverviewBackgrounds();
+            });
+        }
+
+        this._rebuildOverviewBackgrounds();
+    }
+
+    _rebuildOverviewBackgrounds() {
+        if (!this._overviewBgGroup)
+            return;
+
+        for (const mgr of this._overviewBgManagers) {
+            try {
+                mgr.destroy();
+            } catch {
+                // Ignore
+            }
+        }
+        this._overviewBgManagers = [];
+        this._overviewBgGroup.destroy_all_children();
 
         const scale = Math.max(
             1.0,
             St.ThemeContext.get_for_stage(global.stage)?.scale_factor ?? 1.0
         );
-        const radius = Math.max(8, Math.round(this._settings.get_double('blur-radius') * 1.6 * scale));
+        const radius = Math.max(18, Math.round(this._settings.get_double('blur-radius') * 2.6 * scale));
         const isDark = this._isDarkFn();
+        const monitors = Main.layoutManager?.monitors ?? [];
 
-        this._overviewEffect = new Shell.BlurEffect({
-            name: 'aglassdesk-overview-blur',
-            mode: Shell.BlurMode.BACKGROUND,
-            radius,
-            brightness: isDark ? 0.78 : 0.94,
-        });
-        target.add_effect(this._overviewEffect);
-        this._overviewTarget = target;
+        for (let i = 0; i < monitors.length; i++) {
+            const mon = monitors[i];
+            const monActor = new St.Widget({
+                x: mon.x,
+                y: mon.y,
+                width: mon.width,
+                height: mon.height,
+                clip_to_allocation: true,
+                reactive: false,
+            });
+            this._overviewBgGroup.add_child(monActor);
+
+            const bgMgr = new Background.BackgroundManager({
+                container: monActor,
+                monitorIndex: i,
+                controlPosition: false,
+                vignette: false,
+            });
+            this._overviewBgManagers.push(bgMgr);
+
+            monActor.add_effect(new Shell.BlurEffect({
+                name: 'aglassdesk-overview-blur',
+                mode: Shell.BlurMode.ACTOR,
+                radius,
+                brightness: isDark ? 0.76 : 0.92,
+            }));
+        }
     }
 
     _updateOverviewEffect() {
-        if (!this._overviewEffect)
+        if (!this._overviewBgGroup)
             return;
         const scale = Math.max(
             1.0,
             St.ThemeContext.get_for_stage(global.stage)?.scale_factor ?? 1.0
         );
-        const radius = Math.max(8, Math.round(this._settings.get_double('blur-radius') * 1.6 * scale));
+        const radius = Math.max(18, Math.round(this._settings.get_double('blur-radius') * 2.6 * scale));
         const isDark = this._isDarkFn();
-        this._overviewEffect.radius = radius;
-        this._overviewEffect.brightness = isDark ? 0.78 : 0.94;
+
+        for (const monActor of this._overviewBgGroup.get_children()) {
+            const eff = monActor.get_effect('aglassdesk-overview-blur');
+            if (eff) {
+                eff.radius = radius;
+                eff.brightness = isDark ? 0.76 : 0.92;
+            }
+        }
     }
 
     _removeOverviewEffect() {
-        if (this._overviewEffect && this._overviewTarget) {
+        if (this._overviewMonitorsId && Main.layoutManager) {
+            Main.layoutManager.disconnect(this._overviewMonitorsId);
+            this._overviewMonitorsId = 0;
+        }
+        for (const mgr of this._overviewBgManagers) {
             try {
-                this._overviewTarget.remove_effect(this._overviewEffect);
+                mgr.destroy();
             } catch {
-                // Ignore if already disposed
+                // Ignore
             }
         }
-        this._overviewEffect = null;
-        this._overviewTarget = null;
+        this._overviewBgManagers = [];
+
+        if (this._overviewBgGroup) {
+            try {
+                this._overviewBgGroup.destroy();
+            } catch {
+                // Ignore
+            }
+            this._overviewBgGroup = null;
+        }
     }
 
-    _watchUiGroup() {
-        if (this._uiGroupAddedId || !Main.uiGroup)
+    _syncDesktopWidgets() {
+        if (this._settings.get_boolean('enable-desktop-widgets'))
+            this._widgets.enable();
+        else
+            this._widgets.disable();
+    }
+
+    _watchDynamicGroups() {
+        if (this._groupSignals.length > 0)
             return;
 
         const scheduleRescan = () => {
-            if (this._dockScanTimeoutId)
+            if (this._scanTimeoutId)
                 return;
-            this._dockScanTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 200, () => {
-                this._dockScanTimeoutId = 0;
+            this._scanTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+                this._scanTimeoutId = 0;
                 if (this._settings.get_boolean('enabled')) {
                     this._syncDocks();
                     this._syncOsd();
+                    this._syncDynamicSurfaces();
                 }
                 return GLib.SOURCE_REMOVE;
             });
         };
 
-        this._uiGroupAddedId = Main.uiGroup.connect('child-added', (_parent, actor) => {
-            if (actor?.name === 'dashtodockContainer' ||
-                actor?.has_style_class_name?.('osd-window')) {
-                scheduleRescan();
-            }
-        });
-        this._uiGroupRemovedId = Main.uiGroup.connect('child-removed', () => {
-            scheduleRescan();
-        });
+        for (const grp of [
+            Main.uiGroup,
+            Main.layoutManager?.modalDialogGroup,
+            Main.messageTray?._bannerBin,
+        ]) {
+            if (!grp)
+                continue;
+            this._groupSignals.push({
+                obj: grp,
+                id: grp.connect('child-added', scheduleRescan),
+            });
+            this._groupSignals.push({
+                obj: grp,
+                id: grp.connect('child-removed', scheduleRescan),
+            });
+        }
     }
 
-    _unwatchUiGroup() {
-        if (this._dockScanTimeoutId) {
-            GLib.source_remove(this._dockScanTimeoutId);
-            this._dockScanTimeoutId = 0;
+    _unwatchDynamicGroups() {
+        if (this._scanTimeoutId) {
+            GLib.source_remove(this._scanTimeoutId);
+            this._scanTimeoutId = 0;
         }
-        if (Main.uiGroup) {
-            if (this._uiGroupAddedId) {
-                Main.uiGroup.disconnect(this._uiGroupAddedId);
-                this._uiGroupAddedId = 0;
-            }
-            if (this._uiGroupRemovedId) {
-                Main.uiGroup.disconnect(this._uiGroupRemovedId);
-                this._uiGroupRemovedId = 0;
+        for (const { obj, id } of this._groupSignals) {
+            try {
+                obj.disconnect(id);
+            } catch {
+                // Already disposed
             }
         }
+        this._groupSignals = [];
     }
 
     disableAll() {
-        this._unwatchUiGroup();
+        this._unwatchDynamicGroups();
 
-        for (const s of this._surfaces.values())
-            s.destroy();
-        this._surfaces.clear();
+        if (this._pointerCaptureId && global.stage) {
+            global.stage.disconnect(this._pointerCaptureId);
+            this._pointerCaptureId = 0;
+        }
 
-        for (const s of this._dockSurfaces.values())
-            s.destroy();
-        this._dockSurfaces.clear();
+        for (const map of [this._surfaces, this._dockSurfaces, this._osdSurfaces, this._dynamicSurfaces]) {
+            for (const s of map.values())
+                s.destroy();
+            map.clear();
+        }
 
-        for (const s of this._osdSurfaces.values())
-            s.destroy();
-        this._osdSurfaces.clear();
-
+        this._widgets.disable();
         this._removeOverviewEffect();
-
         Main.panel?.remove_style_class_name('aglass-panel-floating');
     }
 
     destroy() {
         this.disableAll();
+        if (this._a11yId && this._a11y) {
+            this._a11y.disconnect(this._a11yId);
+            this._a11yId = 0;
+        }
+        this._a11y = null;
     }
 }

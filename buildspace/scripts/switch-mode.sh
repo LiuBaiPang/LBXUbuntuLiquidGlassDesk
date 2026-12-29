@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Switch between Dark Liquid Glass (MacTahoe-Dark) and Light Ice Glass (MacTahoe-Light)
+# Switch between macOS 27 Dark Crystal (MacTahoe-Dark) and Light Quartz (MacTahoe-Light)
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
@@ -40,14 +40,16 @@ if [[ "${TARGET}" == "dark" ]]; then
   CURSOR_THEME="MacTahoe-cursors-dark"
   GTK4_SRC="${ASSETS_DIR}/gtk4/dark"
   PRESET="tahoe-dark"
-  REFRACTION="0.65"
-  BLUR="14.0"
-  DISPERSION="0.38"
-  FRESNEL="0.75"
-  SPECULAR="0.60"
-  EDGE_GLOW="0.44"
-  TINT_OPACITY="0.36"
-  INNER_SHADOW="0.28"
+  CLARITY="0.62"
+  REFRACTION="0.72"
+  BEZEL="20.0"
+  BLUR="12.0"
+  DISPERSION="0.28"
+  FRESNEL="0.65"
+  SPECULAR="0.55"
+  EDGE_GLOW="0.38"
+  TINT_OPACITY="0.32"
+  INNER_SHADOW="0.22"
 else
   COLOR_SCHEME="prefer-light"
   GTK_THEME="MacTahoe-Light"
@@ -55,31 +57,30 @@ else
   CURSOR_THEME="MacTahoe-cursors"
   GTK4_SRC="${ASSETS_DIR}/gtk4/light"
   PRESET="tahoe-light"
-  REFRACTION="0.62"
-  BLUR="15.0"
-  DISPERSION="0.34"
-  FRESNEL="0.82"
-  SPECULAR="0.66"
-  EDGE_GLOW="0.36"
-  TINT_OPACITY="0.38"
+  CLARITY="0.64"
+  REFRACTION="0.70"
+  BEZEL="20.0"
+  BLUR="13.0"
+  DISPERSION="0.26"
+  FRESNEL="0.72"
+  SPECULAR="0.60"
+  EDGE_GLOW="0.32"
+  TINT_OPACITY="0.34"
   INNER_SHADOW="0.14"
 fi
 
 ag_info "Switching AGlassDesk appearance to '${TARGET}' (${GTK_THEME}) ..."
 
-# Sync GTK4 / libadwaita config
 mkdir -p "${USER_GTK4_DIR}"
 rm -rf "${USER_GTK4_DIR}/assets" "${USER_GTK4_DIR}/windows-assets" \
        "${USER_GTK4_DIR}/gtk.css" "${USER_GTK4_DIR}/gtk-dark.css"
 cp -a "${GTK4_SRC}/." "${USER_GTK4_DIR}/"
 
-# Sync GNOME interface settings
 gsettings set org.gnome.desktop.interface color-scheme "${COLOR_SCHEME}"
 gsettings set org.gnome.desktop.interface gtk-theme "${GTK_THEME}"
 gsettings set org.gnome.desktop.interface icon-theme "${ICON_THEME}"
 gsettings set org.gnome.desktop.interface cursor-theme "${CURSOR_THEME}"
 
-# Update wallpaper if installed and not skipped
 if [[ "${SKIP_WALLPAPER}" == "false" && -f "${USER_BG_DIR}/MacTahoe-night.jpeg" && -f "${USER_BG_DIR}/MacTahoe-day.jpeg" ]]; then
   if [[ "${TARGET}" == "dark" ]]; then
     gsettings set org.gnome.desktop.background picture-uri "file://${USER_BG_DIR}/MacTahoe-night.jpeg"
@@ -90,10 +91,11 @@ if [[ "${SKIP_WALLPAPER}" == "false" && -f "${USER_BG_DIR}/MacTahoe-night.jpeg" 
   fi
 fi
 
-# Sync AGlassDesk Liquid Glass extension parameters
 ag_ext_gsettings set "${EXT_SCHEMA_ID}" preset "${PRESET}"
 ag_ext_gsettings set "${EXT_SCHEMA_ID}" appearance-mode "${TARGET}"
+ag_ext_gsettings set "${EXT_SCHEMA_ID}" glass-clarity "${CLARITY}"
 ag_ext_gsettings set "${EXT_SCHEMA_ID}" refraction-strength "${REFRACTION}"
+ag_ext_gsettings set "${EXT_SCHEMA_ID}" bezel-width "${BEZEL}"
 ag_ext_gsettings set "${EXT_SCHEMA_ID}" blur-radius "${BLUR}"
 ag_ext_gsettings set "${EXT_SCHEMA_ID}" chromatic-dispersion "${DISPERSION}"
 ag_ext_gsettings set "${EXT_SCHEMA_ID}" fresnel-gloss "${FRESNEL}"

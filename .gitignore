@@ -5,6 +5,9 @@ buildspace/assets/
 buildspace/.sandbox_home/
 buildspace/.test-sandbox.*/
 buildspace/.diag.*/
+buildspace/.shots/
+buildspace/.shot-sandbox.*/
+buildspace/web-glass-lab/
 
 # Compiled GSettings binary (rebuilt automatically by build-assets.sh / apply.sh)
 buildspace/extension/aglassdesk@aglassdesk.local/schemas/gschemas.compiled

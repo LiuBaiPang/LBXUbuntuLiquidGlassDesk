@@ -1,15 +1,20 @@
-// AGlassDesk Optical Liquid Glass Fragment Shader (GNOME Shell 46 / Cogl-14)
-// Physically-inspired Snell refraction + chromatic dispersion + dual-ring soft blur
-// + Fresnel rim glare + directional specular glint + edge caustics + analytical rounded SDF.
+// AGlassDesk 2.0 — macOS 27 Golden Gate x LBX Liquid Glass 1.0 Fragment Shader
+// Target: GNOME Shell 46 (Clutter-14 / Cogl-14)
 //
-// Sampler convention: Cogl binds layer 0 to built-in `cogl_sampler0`,
-// local rectangle coordinates in `cogl_tex_coord_in[0].xy` (0..1 across glass surface).
+// Optical pipeline (following LBX Liquid Glass 1.0 / Kyant0 Backdrop 2.0):
+// 1. Rounded-rectangle SDF in local pixel space + 1px analytical anti-aliasing.
+// 2. Circular-arc rim curvature weight 1 - sqrt(1 - x^2), center flat (0 distortion on body text),
+//    blended edge + radial outward normal, displacement strictly bounded by 0.44 * shortestSide.
+// 3. 3-point spectral RGB chromatic dispersion + 12-tap Golden-Angle Vogel spiral frosted blur.
+// 4. Saturation lift + adaptive sapphire-dark / quartz-light tint + 127-deg luminous glass sheen.
+// 5. Directional bevel specular glint, 1px inner specular hairline, opposite inner shadow,
+//    ambient edge color caustics, and pointer-following local radial spotlight (112px radius).
 
 uniform float u_width;
 uniform float u_height;
 uniform float u_scale;
 
-// Mapping from actor local UV (0..1) into captured texture UV region
+// Mapping from actor local UV (0..1) into captured backdrop texture UV region
 uniform float u_uv_origin_x;
 uniform float u_uv_origin_y;
 uniform float u_uv_size_x;
@@ -32,232 +37,174 @@ uniform float u_specular;
 uniform float u_edge_glow;
 uniform float u_shadow;
 
-// Adaptive tint & appearance
+// Adaptive tint, sheen & pointer spotlight
 uniform float u_tint_r;
 uniform float u_tint_g;
 uniform float u_tint_b;
 uniform float u_tint_opacity;
 uniform float u_is_dark;
 uniform float u_opacity;
+uniform float u_pointer_x;
+uniform float u_pointer_y;
+uniform float u_pointer_active;
 
 float ag_luminance(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-// Signed distance to a rounded rectangle centered at origin
-float ag_rounded_box_sdf(vec2 p, vec2 halfSize, float r) {
-    float rr = min(r, min(halfSize.x, halfSize.y));
-    vec2 q = abs(p) - halfSize + vec2(rr);
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rr;
-}
-
-// Analytical outward unit normal near edges/corners of rounded rectangle
-vec2 ag_rounded_box_normal(vec2 p, vec2 halfSize, float r) {
-    float rr = min(r, min(halfSize.x, halfSize.y));
-    vec2 core = max(halfSize - vec2(rr), vec2(0.0));
-    vec2 nearest = clamp(p, -core, core);
-    vec2 delta = p - nearest;
-    float len = length(delta);
-    if (len > 0.001) {
-        return delta / len;
-    }
-    // Interior fallback toward closest side
-    vec2 distSide = halfSize - abs(p);
-    if (distSide.x < distSide.y) {
-        return vec2(p.x >= 0.0 ? 1.0 : -1.0, 0.0);
-    }
-    return vec2(0.0, p.y >= 0.0 ? 1.0 : -1.0);
-}
-
-// Convex squircle lens height profile h(x), x in [0..1] from rim inward
-float ag_squircle_height(float x) {
-    float t = 1.0 - clamp(x, 0.0, 1.0);
-    return pow(max(0.0, 1.0 - t * t * t * t), 0.25);
-}
-
-// Snell's law lateral ray displacement magnitude across the curved glass bevel
-float ag_snell_displacement(float bezelRatio, float thickness, float bezelW) {
-    float x = clamp(bezelRatio, 0.03, 0.98);
-    float eps = 0.002;
-    float h0 = ag_squircle_height(x);
-    float h1 = ag_squircle_height(min(1.0, x + eps));
-    float slope = (h1 - h0) / eps;
-
-    // Surface normal in (radial, height) plane
-    float invLen = inversesqrt(slope * slope + 1.0);
-    vec2 n = vec2(-slope * invLen, -invLen);
-
-    // Air (1.0) -> optical glass (1.48)
-    float eta = 1.0 / 1.48;
-    float cosI = -n.y;
-    float k = 1.0 - eta * eta * (1.0 - cosI * cosI);
-    if (k <= 0.0) {
-        return 0.0;
-    }
-    float sq = sqrt(k);
-    vec2 refr = vec2(-(eta * cosI + sq) * n.x, eta - (eta * cosI + sq) * n.y);
-    if (abs(refr.y) < 0.0005) {
-        return 0.0;
-    }
-    float raw = refr.x * (h0 * bezelW + thickness) / refr.y;
-    // Normalize & smoothly taper to 0 toward flat interior
-    float taper = 1.0 - smoothstep(0.0, 1.0, bezelRatio);
-    return clamp(raw / max(bezelW, 1.0), -1.8, 1.8) * taper;
-}
-
 vec2 ag_local_to_tex_uv(vec2 localUV, vec2 offsetPx) {
-    vec2 shiftedLocal = localUV + offsetPx / max(vec2(u_width, u_height), vec2(1.0));
-    vec2 uv = vec2(u_uv_origin_x, u_uv_origin_y) + shiftedLocal * vec2(u_uv_size_x, u_uv_size_y);
+    vec2 shifted = localUV + offsetPx / max(vec2(u_width, u_height), vec2(1.0));
+    vec2 uv = vec2(u_uv_origin_x, u_uv_origin_y) + shifted * vec2(u_uv_size_x, u_uv_size_y);
     return clamp(uv, vec2(u_uv_min_x, u_uv_min_y), vec2(u_uv_max_x, u_uv_max_y));
 }
 
-vec3 ag_sample_unpremul(vec2 localUV, vec2 offsetPx) {
+vec3 ag_tex_rgb(vec2 localUV, vec2 offsetPx) {
     vec4 s = texture2D(cogl_sampler0, ag_local_to_tex_uv(localUV, offsetPx));
     return s.a > 0.001 ? clamp(s.rgb / s.a, 0.0, 1.0) : s.rgb;
 }
 
-// Smooth 13-tap dual-ring frosted blur (golden-angle spaced to prevent banding)
-vec3 ag_sample_blurred(vec2 localUV, vec2 baseOffsetPx, float blurPx) {
-    if (blurPx < 0.35) {
-        return ag_sample_unpremul(localUV, baseOffsetPx);
+// 3-point spectral RGB sample (LBX glass.js sampleAt)
+vec3 ag_sample_dispersed(vec2 localUV, vec2 offsetPx, vec2 chromaPx) {
+    vec3 c = ag_tex_rgb(localUV, offsetPx);
+    if (dot(chromaPx, chromaPx) < 0.02) {
+        return c;
     }
+    vec3 a = ag_tex_rgb(localUV, offsetPx + chromaPx);
+    vec3 b = ag_tex_rgb(localUV, offsetPx - chromaPx);
+    return vec3(mix(c.r, a.r, 0.78), c.g, mix(c.b, b.b, 0.78));
+}
 
-    vec3 acc = ag_sample_unpremul(localUV, baseOffsetPx) * 0.22;
-    float r1 = blurPx * 0.45;
-    float r2 = blurPx * 1.00;
-
-    // Inner ring (4 taps, weight 0.10 each = 0.40)
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2( r1 * 0.866,  r1 * 0.500)) * 0.10;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2(-r1 * 0.500,  r1 * 0.866)) * 0.10;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2(-r1 * 0.866, -r1 * 0.500)) * 0.10;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2( r1 * 0.500, -r1 * 0.866)) * 0.10;
-
-    // Outer ring (8 taps, weight 0.0475 each = 0.38)
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2( r2,          0.0       )) * 0.0475;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2( r2 * 0.707,  r2 * 0.707)) * 0.0475;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2( 0.0,         r2        )) * 0.0475;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2(-r2 * 0.707,  r2 * 0.707)) * 0.0475;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2(-r2,          0.0       )) * 0.0475;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2(-r2 * 0.707, -r2 * 0.707)) * 0.0475;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2( 0.0,        -r2        )) * 0.0475;
-    acc += ag_sample_unpremul(localUV, baseOffsetPx + vec2( r2 * 0.707, -r2 * 0.707)) * 0.0475;
-
-    return acc;
+// 12-tap Golden-Angle Vogel disk blur (zero grid/ringing artifacts)
+vec3 ag_sample_glass(vec2 localUV, vec2 baseOffsetPx, vec2 chromaPx, float softnessPx) {
+    vec3 acc = ag_sample_dispersed(localUV, baseOffsetPx, chromaPx);
+    if (softnessPx < 0.35) {
+        return acc;
+    }
+    for (int i = 1; i <= 12; i++) {
+        float fi = float(i);
+        float angle = fi * 2.39996323;
+        float r = sqrt(fi / 12.0) * softnessPx;
+        vec2 off = vec2(cos(angle), sin(angle)) * r;
+        acc += ag_sample_dispersed(localUV, baseOffsetPx + off, chromaPx);
+    }
+    return acc / 13.0;
 }
 
 void main() {
-    vec2 size = max(vec2(u_width, u_height), vec2(1.0));
+    vec2 extent = max(vec2(u_width, u_height), vec2(1.0));
     vec2 localUV = cogl_tex_coord_in[0].xy;
-    vec2 px = localUV * size;
-    vec2 halfSize = size * 0.5;
+    vec2 px = localUV * extent;
+    vec2 halfSize = extent * 0.5;
     vec2 p = px - halfSize;
 
-    float shortest = min(size.x, size.y);
+    float shortest = min(extent.x, extent.y);
     float radius = clamp(u_corner_radius * u_scale, 0.0, shortest * 0.5);
     if ((p.y < 0.0 && u_corners_top == 0) || (p.y >= 0.0 && u_corners_bottom == 0)) {
         radius = 0.0;
     }
 
-    float sd = ag_rounded_box_sdf(p, halfSize, radius);
-    // Crisp 1-pixel analytical anti-aliasing
+    // Signed distance inside rounded rectangle (inside > 0 inside glass, < 0 outside)
+    vec2 q = abs(p) - halfSize + vec2(radius);
+    float sd = length(max(q, 0.0)) + min(0.0, max(q.x, q.y)) - radius;
     float mask = clamp(0.5 - sd, 0.0, 1.0);
     if (mask <= 0.001) {
         cogl_color_out = vec4(0.0);
         return;
     }
+    float inside = max(0.0, -sd);
 
-    float distFromEdge = max(0.0, -sd);
-    vec2 normalDir = ag_rounded_box_normal(p, halfSize, radius);
+    // Outward boundary normal blended smoothly with subtle radial lens vector (LBX glass.js)
+    vec2 side = q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    vec2 edge = max(q.x, q.y) > 0.0 ? normalize(max(q, 0.0)) : side;
+    vec2 boundaryNormal = normalize(edge * sign(p) + vec2(0.00001));
+    vec2 lensNormal = normalize(edge * sign(p) + 0.36 * p / max(halfSize, vec2(1.0)) + vec2(0.00001));
 
-    float bezelPx = clamp(u_bezel_width * u_scale, 3.0, shortest * 0.48);
+    // Circular-arc rim curvature weight: 0 in flat reading center, 1 at outer curved rim
+    float rimPx = clamp(u_bezel_width * u_scale, 2.0, shortest * 0.48);
+    float x = clamp(1.0 - inside / max(0.5, rimPx), 0.0, 1.0);
+    float power = 1.0 - sqrt(max(0.0, 1.0 - x * x));
+
+    // Lens displacement bounded strictly by 0.44 * shortestSide (LBX Skill Section 3)
+    float maxAmount = shortest * 0.44;
+    float amountPx = min(maxAmount, rimPx * u_refraction * 1.35);
+    vec2 bendPx = -lensNormal * power * amountPx;
+
+    // Chromatic dispersion weighted toward curved diagonal rim
+    float diagWeight = 0.25 + 0.75 * abs(localUV.x - localUV.y);
+    vec2 chromaPx = bendPx * clamp(u_dispersion, 0.0, 1.0) * 0.34 * diagWeight;
+
+    // Keep the outer refractive bevel slightly crisper so light-bending reads clearly
     float blurPx = max(0.0, u_blur_radius * u_scale);
-    float bezelRatio = clamp(distFromEdge / bezelPx, 0.0, 1.0);
+    float localSoftness = blurPx * mix(0.42, 1.0, smoothstep(0.0, rimPx * 0.9, inside));
 
-    // 1. Snell refraction displacement + subtle interior lens magnification
-    float snellMag = 0.0;
-    if (distFromEdge < bezelPx && u_refraction > 0.001) {
-        float thickness = bezelPx * 0.52;
-        snellMag = ag_snell_displacement(bezelRatio, thickness, bezelPx);
-    }
+    vec3 c = ag_sample_glass(localUV, bendPx, chromaPx, localSoftness);
 
-    // Subtle convex pillow zoom across the glass body (Apple Liquid Glass signature)
-    vec2 centerPull = (vec2(0.5) - localUV) * min(shortest, 120.0 * u_scale) * 0.025 * u_refraction;
-    vec2 dispPx = -normalDir * snellMag * bezelPx * u_refraction * 1.15 + centerPull;
+    // 1. Vibrant glass saturation lift (prevents grey washout)
+    float luma = ag_luminance(c);
+    c = clamp(mix(vec3(luma), c, mix(1.22, 1.16, u_is_dark)), 0.0, 1.0);
 
-    // 2. Blur slightly less at the crisp refractive rim so light-bending reads unmistakably
-    float localBlur = blurPx * mix(0.55, 1.0, smoothstep(0.0, bezelPx * 0.85, distFromEdge));
-
-    // 3. Spectral chromatic dispersion concentrated along the curved lens rim
-    vec3 refracted;
-    float edgeDispFactor = (1.0 - bezelRatio) * u_dispersion;
-    if (edgeDispFactor > 0.01 && dot(dispPx, dispPx) > 0.05) {
-        vec2 chromaShift = dispPx * edgeDispFactor * 0.42;
-        float rCh = ag_sample_blurred(localUV, dispPx + chromaShift, localBlur * 0.85).r;
-        float gCh = ag_sample_blurred(localUV, dispPx,               localBlur).g;
-        float bCh = ag_sample_blurred(localUV, dispPx - chromaShift, localBlur * 0.85).b;
-        refracted = vec3(rCh, gCh, bCh);
-    } else {
-        refracted = ag_sample_blurred(localUV, dispPx, localBlur);
-    }
-
-    // 4. Subtle saturation lift inside glass so wallpapers stay luminous rather than muddy
-    float luma = ag_luminance(refracted);
-    float satBoost = mix(1.16, 1.12, u_is_dark);
-    vec3 glassRGB = mix(vec3(luma), refracted, satBoost);
-    glassRGB = clamp(glassRGB, 0.0, 1.0);
-
-    // 5. Adaptive glass tint (dark smoked glass vs bright frosted crystal)
+    // 2. Adaptive glass face tint (deep sapphire-slate in dark mode, bright quartz in light mode)
     vec3 tintColor = vec3(u_tint_r, u_tint_g, u_tint_b);
-    glassRGB = mix(glassRGB, tintColor, clamp(u_tint_opacity, 0.0, 0.85));
+    c = mix(c, tintColor, clamp(u_tint_opacity, 0.0, 0.94));
 
-    // 6. Subtle vertical depth shading & inner shadow
-    float topSheen = (1.0 - smoothstep(0.0, 0.42, localUV.y)) * mix(0.11, 0.07, u_is_dark);
-    glassRGB = 1.0 - (1.0 - glassRGB) * (1.0 - topSheen * u_fresnel);
-    glassRGB *= 1.0 - smoothstep(0.35, 1.0, localUV.y) * u_shadow * 0.22;
+    // 3. macOS 27 127-deg luminous diagonal quartz sheen (makes glass read unmistakably over dark backgrounds)
+    if (u_fresnel > 0.01) {
+        float diagCoord = localUV.x * 0.60 + localUV.y * 0.80;
+        float sheenTopLeft = (1.0 - smoothstep(0.0, 0.54, diagCoord)) * mix(0.15, 0.105, u_is_dark);
+        float sheenBotRight = smoothstep(0.72, 1.35, diagCoord) * mix(0.07, 0.045, u_is_dark);
+        float bodySheen = (sheenTopLeft + sheenBotRight) * clamp(u_fresnel, 0.0, 1.2);
+        c = 1.0 - (1.0 - c) * (1.0 - bodySheen);
+    }
 
-    // 7. Ambient rim color caustic glow (gathers colorful content just under edge)
-    float causticBand = max(2.0 * u_scale, bezelPx * 0.55);
-    if (u_edge_glow > 0.005 && distFromEdge < causticBand) {
-        vec3 innerColor = ag_sample_unpremul(localUV, -normalDir * bezelPx * 0.65);
-        float maxC = max(innerColor.r, max(innerColor.g, innerColor.b));
-        float minC = min(innerColor.r, min(innerColor.g, innerColor.b));
+    // 4. Ambient colorful edge caustic glow
+    float causticWidth = max(2.0 * u_scale, rimPx * 0.55);
+    if (u_edge_glow > 0.005 && inside < causticWidth) {
+        vec3 underRim = ag_tex_rgb(localUV, -boundaryNormal * rimPx * 0.55);
+        float maxC = max(underRim.r, max(underRim.g, underRim.b));
+        float minC = min(underRim.r, min(underRim.g, underRim.b));
         float chroma = maxC - minC;
         if (chroma > 0.05) {
-            vec3 vivid = (innerColor - vec3(minC)) / chroma * maxC;
-            float glowWeight = pow(1.0 - distFromEdge / causticBand, 2.0)
-                             * smoothstep(0.05, 0.35, chroma) * u_edge_glow * 0.45;
-            glassRGB = mix(glassRGB, clamp(vivid * 1.18, 0.0, 1.0), glowWeight);
+            vec3 vivid = (underRim - vec3(minC)) / chroma * maxC;
+            float caustic = pow(1.0 - inside / causticWidth, 2.0)
+                          * smoothstep(0.05, 0.35, chroma) * u_edge_glow * 0.42;
+            c = mix(c, clamp(vivid * 1.18, 0.0, 1.0), caustic);
         }
     }
 
-    // 8. Directional Fresnel rim lighting + specular glass edge glint
-    // Light source angled from top-left (-0.42, -0.91) with soft internal opposite reflection
-    vec2 lightDir = normalize(vec2(-0.42, -0.91));
-    float lightDot = dot(normalDir, lightDir);
-    float primaryRim = clamp(lightDot * 0.5 + 0.5, 0.0, 1.0);
-    float oppositeRim = clamp(-lightDot, 0.0, 1.0);
+    // 5. Directional bevel illumination, crisp 1px specular hairline, and opposite inner shadow
+    vec2 lightDir = normalize(vec2(-0.55, -0.835));
+    float light = dot(boundaryNormal, lightDir);
 
-    float rimLineWidth = max(1.15 * u_scale, bezelPx * 0.09);
-    float crispRim = 1.0 - smoothstep(0.0, rimLineWidth, distFromEdge);
-    float softRim = exp(-distFromEdge / max(2.4 * u_scale, bezelPx * 0.24));
+    // Specular corner & lit-edge glint (LBX glass.js)
+    float glint = pow(abs(light), 4.2) * exp(-inside / max(2.6 * u_scale, rimPx * 0.22)) * u_specular * 0.52;
+    float bevelGlow = power * max(0.0, 0.07 + 0.13 * light) * u_fresnel;
 
-    // Specular concentration at top-left and bottom-right curved corners
-    float cornerFactor = pow(abs(normalDir.x * normalDir.y) * 2.0, 0.65);
-    float directionalWeight = mix(0.28, 1.0, primaryRim) + oppositeRim * 0.42 + cornerFactor * 0.28;
+    // Crisp 1.1px inner specular rim border (brighter on top-left lit rim, subtle all around)
+    float hairBand = 1.0 - smoothstep(0.15 * u_scale, 1.45 * u_scale, inside);
+    float hairStrength = hairBand * mix(0.20, 0.52, clamp(light * 0.5 + 0.5, 0.0, 1.0))
+                       * clamp(u_fresnel, 0.0, 1.4) * mix(0.92, 0.72, u_is_dark);
 
-    float fresnelLight = crispRim * (0.34 + 0.42 * directionalWeight) * u_fresnel * mix(0.85, 0.68, u_is_dark);
-    float specGlare = (crispRim * 0.65 + softRim * 0.26) * pow(max(primaryRim, oppositeRim * 0.72), 2.2)
-                    * u_specular * mix(0.55, 0.48, u_is_dark);
+    float rimTotal = clamp(glint + bevelGlow + hairStrength, 0.0, 0.72);
+    c = 1.0 - (1.0 - c) * (1.0 - rimTotal);
 
-    float totalRimHighlight = clamp(fresnelLight + specGlare, 0.0, 0.78);
-    // Screen blend for realistic optical glass glare (never clips harshly)
-    glassRGB = 1.0 - (1.0 - glassRGB) * (1.0 - totalRimHighlight);
+    // Opposite-edge subtle inner depth shadow ~5px inside rim + gentle vertical weight
+    float innerShadowBand = exp(-abs(inside - 5.0 * u_scale) / (4.5 * u_scale)) * max(-light, 0.0);
+    c *= 1.0 - innerShadowBand * u_shadow * 0.32;
+    c *= 1.0 - smoothstep(0.45, 1.0, localUV.y) * u_shadow * 0.12;
 
-    // Hairline dark outer contour on dark-bg contrast edges so bright-on-bright glass stays defined
-    float hairline = (1.0 - smoothstep(0.0, 1.0 * u_scale, distFromEdge)) * mix(0.16, 0.24, u_is_dark);
-    glassRGB *= 1.0 - hairline * (1.0 - primaryRim * 0.65);
+    // 6. Pointer-following local radial specular spotlight (112px fixed physical radius)
+    if (u_pointer_active > 0.01) {
+        vec2 ptrPx = vec2(u_pointer_x, u_pointer_y) * u_scale;
+        float distPtr = length(px - ptrPx);
+        float spotRadius = 118.0 * u_scale;
+        float radial = clamp(1.0 - distPtr / spotRadius, 0.0, 1.0);
+        radial = radial * radial * (3.0 - 2.0 * radial); // smoothstep curve
+        float surfaceSpot = radial * 0.14 * u_pointer_active;
+        float rimSpot = hairBand * radial * 0.36 * u_pointer_active;
+        float spot = clamp(surfaceSpot + rimSpot, 0.0, 0.48);
+        c = 1.0 - (1.0 - c) * (1.0 - spot);
+    }
 
     float alpha = mask * clamp(u_opacity, 0.0, 1.0) * cogl_color_in.a;
-    // Cogl expects premultiplied alpha output
-    cogl_color_out = vec4(clamp(glassRGB, 0.0, 1.0) * alpha, alpha);
+    cogl_color_out = vec4(clamp(c, 0.0, 1.0) * alpha, alpha);
 }

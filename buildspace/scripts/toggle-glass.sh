@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Quick CLI controller for AGlassDesk GNOME 46 Liquid Glass extension
+# Quick CLI controller for AGlassDesk 2.0 (macOS 27 Golden Gate x LBX Liquid Glass)
 
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
@@ -26,9 +26,35 @@ case "${CMD}" in
       ag_ok "Liquid Glass resumed (ON)."
     fi
     ;;
-  dynamic|eco)
-    ag_ext_gsettings set "${EXT_SCHEMA_ID}" backdrop-mode "${CMD}"
-    ag_ok "Backdrop mode set to '${CMD}'."
+  dynamic|ultra)
+    ag_ext_gsettings set "${EXT_SCHEMA_ID}" backdrop-mode 'dynamic'
+    ag_ok "Rendering tier set to Ultra (dynamic full optical refraction)."
+    ;;
+  eco|standard)
+    ag_ext_gsettings set "${EXT_SCHEMA_ID}" backdrop-mode 'eco'
+    ag_ok "Rendering tier set to Standard (eco low-power glass)."
+    ;;
+  lite)
+    ag_ext_gsettings set "${EXT_SCHEMA_ID}" backdrop-mode 'lite'
+    ag_ok "Rendering tier set to Lite (high-contrast solid fallback)."
+    ;;
+  clarity)
+    VAL="${1:-0.62}"
+    ag_ext_gsettings set "${EXT_SCHEMA_ID}" glass-clarity "${VAL}"
+    ag_ok "macOS 27 glass clarity set to ${VAL} (0.0=frosted .. 1.0=clear)."
+    ;;
+  widgets)
+    STATE="${1:-toggle}"
+    if [[ "${STATE}" == "on" ]]; then
+      ag_ext_gsettings set "${EXT_SCHEMA_ID}" enable-desktop-widgets true
+    elif [[ "${STATE}" == "off" ]]; then
+      ag_ext_gsettings set "${EXT_SCHEMA_ID}" enable-desktop-widgets false
+    else
+      CUR="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" enable-desktop-widgets)"
+      [[ "${CUR}" == "true" ]] && ag_ext_gsettings set "${EXT_SCHEMA_ID}" enable-desktop-widgets false \
+                               || ag_ext_gsettings set "${EXT_SCHEMA_ID}" enable-desktop-widgets true
+    fi
+    ag_ok "Desktop Liquid Glass widgets: $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" enable-desktop-widgets)"
     ;;
   preset)
     NAME="${1:-}"
@@ -39,27 +65,29 @@ case "${CMD}" in
         "${SCRIPT_DIR}/switch-mode.sh" light --skip-wallpaper ;;
       clear-crystal)
         ag_ext_gsettings set "${EXT_SCHEMA_ID}" preset 'clear-crystal'
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" refraction-strength 0.95
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" bezel-width 28.0
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" blur-radius 8.0
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" chromatic-dispersion 0.62
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" fresnel-gloss 1.05
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" specular-strength 0.88
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" edge-glow 0.62
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" tint-opacity 0.20
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" inner-shadow 0.18
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" glass-clarity 0.90
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" refraction-strength 1.05
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" bezel-width 26.0
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" blur-radius 6.0
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" chromatic-dispersion 0.48
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" fresnel-gloss 0.88
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" specular-strength 0.78
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" edge-glow 0.55
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" tint-opacity 0.18
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" inner-shadow 0.16
         ag_ok "Preset 'clear-crystal' applied."
         ;;
       subtle-frost)
         ag_ext_gsettings set "${EXT_SCHEMA_ID}" preset 'subtle-frost'
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" refraction-strength 0.32
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" bezel-width 16.0
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" glass-clarity 0.28
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" refraction-strength 0.36
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" bezel-width 15.0
         ag_ext_gsettings set "${EXT_SCHEMA_ID}" blur-radius 18.0
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" chromatic-dispersion 0.14
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" fresnel-gloss 0.48
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" specular-strength 0.35
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" edge-glow 0.20
-        ag_ext_gsettings set "${EXT_SCHEMA_ID}" tint-opacity 0.42
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" chromatic-dispersion 0.12
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" fresnel-gloss 0.50
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" specular-strength 0.36
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" edge-glow 0.18
+        ag_ext_gsettings set "${EXT_SCHEMA_ID}" tint-opacity 0.52
         ag_ext_gsettings set "${EXT_SCHEMA_ID}" inner-shadow 0.20
         ag_ok "Preset 'subtle-frost' applied."
         ;;
@@ -72,26 +100,35 @@ case "${CMD}" in
     exec gnome-extensions prefs "${EXT_UUID}"
     ;;
   status)
-    echo "Extension UUID  : ${EXT_UUID}"
-    echo "Master Enabled  : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" enabled)"
-    echo "Preset          : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" preset)"
-    echo "Appearance Mode : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" appearance-mode)"
-    echo "Backdrop Mode   : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" backdrop-mode)"
-    echo "Refraction      : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" refraction-strength)"
-    echo "Blur Radius     : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" blur-radius)"
-    echo "Dispersion      : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" chromatic-dispersion)"
-    echo "Fresnel Gloss   : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" fresnel-gloss)"
-    echo "Specular        : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" specular-strength)"
+    MODE_RAW="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" backdrop-mode)"
+    TIER="Ultra (dynamic)"
+    [[ "${MODE_RAW}" == "'eco'" ]] && TIER="Standard (eco)"
+    [[ "${MODE_RAW}" == "'lite'" ]] && TIER="Lite (high-contrast)"
+    echo "Extension UUID   : ${EXT_UUID}"
+    echo "Master Enabled   : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" enabled)"
+    echo "Rendering Tier   : ${TIER}"
+    echo "Preset           : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" preset)"
+    echo "Appearance Mode  : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" appearance-mode)"
+    echo "macOS 27 Clarity : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" glass-clarity)"
+    echo "Pointer Light    : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" pointer-light)"
+    echo "Desktop Widgets  : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" enable-desktop-widgets)"
+    echo "Refraction       : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" refraction-strength)"
+    echo "Blur Radius      : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" blur-radius)"
+    echo "Dispersion       : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" chromatic-dispersion)"
     ;;
   -h|--help)
     cat <<EOF
 Usage: $(basename "$0") <command>
 Commands:
   on | off | toggle               Toggle Liquid Glass live
-  dynamic | eco                   Switch live backdrop vs eco mode
+  ultra | dynamic                 Ultra tier: full GLSL lens refraction + dispersion + pointer light
+  standard | eco                  Standard tier: low-power glass for battery saving
+  lite                            Lite tier: solid high-contrast fallback
+  clarity <0.0..1.0>              Set macOS 27 Clear <-> Frosted master slider
+  widgets <on|off|toggle>         Toggle macOS 27 desktop Liquid Glass widgets
   preset <name>                   Apply preset (tahoe-dark|tahoe-light|clear-crystal|subtle-frost)
   prefs                           Open native GTK4/Libadwaita settings UI
-  status                          Show active Liquid Glass parameters
+  status                          Show active rendering tier & Liquid Glass parameters
 EOF
     ;;
   *)

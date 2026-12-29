@@ -1,137 +1,78 @@
-# AGlassDesk：Ubuntu 24.04（GNOME 46）苹果液态玻璃桌面使用与架构说明
+# AGlassDesk 2.0：macOS 27 Golden Gate × LBX Liquid Glass 1.0 架构与验收说明
 
-> 本文档对应工作区 `buildspace/` 中的完整构建成果。当前所有资产、自研扩展与运维脚本均已在 `buildspace/` 内构建并通过 11/11 项全自动隔离自测（含无头 GNOME Shell 46.0 实机 GPU 着色器渲染测试），**尚未修改你的真实系统桌面**，等待你确认后再决定是否应用。
+## 一、整体架构与组件覆盖清单
 
----
+针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，本项目以原生 GNOME Shell 46 扩展 + MacTahoe 深浅色主题实现了全桌面液态玻璃化：
 
-## 一、设计目标与已落实的偏好
-
-| 维度 | 配置方案 |
-| :--- | :--- |
-| **目标系统** | Ubuntu 24.04.5 LTS · GNOME Shell 46.0 · Wayland · Intel 核显 |
-| **视觉路线** | **方案 B**：`MacTahoe` GTK3/GTK4/Libadwaita/Shell 主题 + 图标/指针/壁纸 + **自研 GNOME 46 原生 GLSL 液态玻璃折射扩展** |
-| **明暗风格** | **深色暗夜玻璃 + 浅色冰透玻璃**双套完整构建，默认启用深色，支持一条命令无缝切换 |
-| **窗口按钮** | **保留右上角**（`:minimize,maximize,close`），且 MacTahoe 主题编译时启用了 `--right` 适配 |
-| **底部 Dock** | **底部悬浮居中胶囊 + 常驻显示**（不自动隐藏），复用 Ubuntu 原生 `ubuntu-dock`，无冲突 |
-| **权限与安全** | **全程零 `sudo`**，全部部署在当前用户目录；应用前自动备份完整 `dconf` 与 `gtk-4.0`，支持一键无损还原 |
-
----
-
-## 二、为什么自研 GNOME 46 液态玻璃扩展？
-
-开源社区中部分热门 GNOME 液态玻璃扩展（如 `ryohsuke1231/liquid-glass`）依赖 GNOME 49+ 新 API，在 Ubuntu 24.04 的 GNOME Shell 46 上无法运行甚至会崩溃。
-
-`aglassdesk@aglassdesk.local` 是**专门面向 GNOME Shell 46.0（Clutter-14 / Cogl-14 / Mutter-14）编写的原生 ESM 扩展**，核心特点：
-
-1. **实时帧缓冲捕获（零依赖环、无滞后帧）**
-   - 在 `Clutter.Effect.vfunc_paint_node` 中捕获当前玻璃表面正后方的屏幕像素（包含动态壁纸及滑过其下方的普通应用窗口），并自动扩展外圈采样边带（Padding Halo），避免边缘折射拉扯穿帮。
-   - 使用 Mutter 46 原生 `Cogl.blit_framebuffer` 写入复用离屏纹理，再通过 `Clutter.PipelineNode` 绘制液态玻璃，完全规避 Cogl 帧缓冲依赖环断言与一帧延迟问题。
-   - 直接挂载到 `Main.panel`、Ubuntu Dock `dash._background`、`quickSettings.menu.box`、`dateMenu.menu.box` 与 OSD 浮窗，**不向 `St.BoxLayout` 强插子控件**，不会破坏原生布局间距或点击命中。
-
-2. **物理光学 GLSL 片段着色器（`shaders/liquid-glass.glsl`）**
-   - **Snell 折射（IOR = 1.48）**：沿玻璃圆角斜边构建凸面超椭圆曲率高度场，模拟光线经过弯曲玻璃边缘时的真实偏移，同时在玻璃中心区域施加细腻的微凸透镜放大感。
-   - **RGB 边缘色散**：仅在玻璃弯曲斜边区域按红/绿/蓝波长分离采样，中心文字区域保持锐利不重影。
-   - **13 采样双环柔焦模糊**：黄金角度分布采样消除网格条纹，兼顾通透质感与文字清晰度。
-   - **菲涅尔边缘高光 + 定向镜面眩光**：主光源（左上方）与对角内反射高光共同勾勒玻璃轮廓。
-   - **边缘彩光溢散（Caustics）**：提取玻璃边缘下方的鲜艳色彩，在轮廓边缘产生柔和彩光折射。
-   - **自适配深/浅色玻璃着色与纵深阴影**：自动跟随系统明暗或用户设定，保证白字/黑字可读性。
-
-3. **内置 Shell 主题接管（无需安装 `User Themes` 扩展）**
-   - `lib/themeManager.js` 直接通过 `St.ThemeContext` 加载 `MacTahoe-Dark` / `MacTahoe-Light` 的 `gnome-shell.css`，并叠加 `styles/aglass-dark.css` / `styles/aglass-light.css` 透明覆层。
-   - 当关闭扩展或执行还原时，自动恢复为原生 Ubuntu `Yaru` 样式表。
-
-4. **原生 GTK4 / Libadwaita 实时调参界面（`prefs.js`）**
-   - 内置 4 套预设：`Tahoe Dark Glass`、`Tahoe Light Ice`、`Clear Crystal`、`Subtle Frost`。
-   - 支持 **9 个光学物理滑块**（折射强度、斜边宽度、柔焦半径、RGB 色散、菲涅尔高光、镜面眩光、边缘彩光、着色浓度、纵深阴影）实时预览。
-   - 支持按组件单独开关（顶栏、Dock、控制中心、日历通知、OSD、概览模糊）以及 **顶栏贴顶 / 悬浮胶囊切换**、**Dynamic 实时 / Eco 省电模式切换**。
+| 桌面区域 | 渲染方式与材质档位 | 关键视觉特征 |
+| :--- | :--- | :--- |
+| **顶部菜单栏** (`Main.panel`) | GLSL 光学采样（柔和阅读层覆写） | 苹果左上角标、轻柔模糊通透底色、药丸悬停高光、支持切换悬浮胶囊形态 |
+| **底部常驻悬浮 Dock** (`dash._background`) | GLSL Ultra 全光学透镜折射 | 24px 大圆角胶囊、明显边缘弧面折射、1px 镜面内亮边、鼠标随动高光 |
+| **快捷控制中心** (`QuickSettings`) | GLSL Ultra 全光学透镜 + 苹果蓝内层胶囊 | 统一半透明胶囊内嵌 `#0A84FF` / `#007AFF` 圆形发光图标徽章、苹果蓝圆润滑块、127° 斜向玻璃光泽 |
+| **日历与通知中心** (`DateMenu`) | GLSL Ultra 光学透镜 + 阅读稳定中心 | 外缘弯曲折射、中心文字零畸变、苹果蓝今日高亮圆徽章 |
+| **全局下拉菜单 / 右键菜单 / 模态弹窗 / 应用文件夹** | `SurfaceManager` 动态监听自动挂载 GLSL 透镜 | 顶栏菜单、Dock 右键菜单、关机弹窗、Launchpad 文件夹弹窗全部具备真实边缘折射 |
+| **OSD / 通知横幅 / Alt+Tab 切换器** | GLSL 光学透镜 | 系统音量亮度提示与横幅通知统一液态玻璃材质 |
+| **活动概览与 Launchpad 应用网格** | `BackgroundManager` 独立彩透壁纸 `Shell.BlurEffect` | 彻底解决 GNOME 隐藏 `window_group` 导致的灰底问题，呈现苹果 Launchpad 全屏鲜艳模糊壁纸 + 胶囊搜索框 |
+| **macOS 27 桌面液态玻璃小组件** | 挂载于 `_backgroundGroup` 的双 GLSL 透镜卡片 + 克隆防递归保护 | 左上角「时钟日期」与「CPU/内存/电源状态」实时折射玻璃卡片，普通窗口自然覆盖其上，可一键开关 |
+| **GTK3 / GTK4 / Libadwaita 应用窗口** | `MacTahoe-Dark` / `MacTahoe-Light` 原生 CSS 材质 | 右上角交通灯按钮、半透明侧边栏、深浅色一键同步 |
 
 ---
 
-## 三、应用、切换与还原操作手册
+## 二、关键技术突破
 
-> 以下路径假设你在 `/home/lbx/LBXWorkSpace/AGlassDesk/buildspace` 目录下执行。
+1. **解决 Mutter 局部重绘裁剪导致玻璃变黑（`lib/backdropClone.js`）**
+   - 直接将 `global.window_group` 塞入 `Clutter.LayerNode` 时，Mutter 会按当前屏幕局部脏区（damage clip）裁剪窗口组，导致弹窗开合后顶栏离屏纹理只剩透明空像素（显示成死黑）。
+   - 改为通过透明 `Clutter.Clone` 克隆 `global.window_group` 作为离屏采样源（Clutter 对克隆绘制永不施加视口脏区裁剪），并在 `LiquidGlassEffect` 首行拦截 `actor.is_in_clone_paint()` 杜绝桌面小组件自采样递归。
+2. **遵循 `lbx-liquid-glass` 1.0 光学规范（`shaders/liquid-glass.glsl`）**
+   - 采用圆角矩形 SDF 内距 $d$，对边宽 $w$ 计算 $x = \text{clamp}(1 - d/w, 0, 1)$ 与圆弧权重 $1 - \sqrt{1 - x^2}$，中心区域完全平直不扭曲正文，外缘产生真实透镜弯曲；最大位移严格限制在控件短边的 `0.44×` 以内。
+   - 采用 12 点黄金角（`2.399963 rad`）螺旋柔化 + 3 点光谱 RGB 微分离 + 轻度饱和度提升 + `127°` 斜向玻璃光泽 + `118px` 固定物理半径指针跟随高光；鼠标静止时零定时器、零持续重绘。
+3. **复刻 macOS 27 Golden Gate「通透度 / 磨砂感」总滑块与三档回退**
+   - 提供 `glass-clarity`（`0.0` 重度磨砂高对比阅读 ↔ `1.0` 清透强折射水晶透镜）实时总滑块。
+   - 提供 `Ultra`（`dynamic`）、`Standard`（`eco` 省电）、`Lite`（高对比实色底）三档渲染，并监听 `org.gnome.desktop.a11y.interface` 的 `high-contrast` 自动无损切至 `Lite`。
 
-### 1. 首次应用到当前桌面
+---
 
-先预演一遍确认无误：
+## 三、LBX Liquid Glass 1.0 验收记录
+
+- **实测环境**：Ubuntu 24.04.5 LTS · GNOME Shell 46.0 (Wayland) · Intel Graphics (`8086:b080` / Mesa) · 1920×1080 实机无头合成器渲染 + 离线 WebGL 2 样板实验室（`buildspace/web-glass-lab/index.html`）。
+
+| 检查项 | 测试步骤与实际结果 | 状态 |
+| :--- | :--- | :--- |
+| **首次使用（离线 Web 样板）** | 运行 `create_lab.py` 生成 `buildspace/web-glass-lab/index.html`，纯本地离线零外部请求可直接浏览器打开；重复生成拒绝覆盖。 | 已验证通过 |
+| **真实折射（网格校准）** | 执行 `./tests/shot.sh grid`：切换无隐私几何网格背景，`blur-radius=0`、`refraction-strength=1.20`。实拍截图确认桌面小组件、控制中心与 Dock 外缘网格线随圆角明显弯曲并伴随微量色散，卡片中心网格平直、所有文字零变形。 | 已验证通过 |
+| **运动与静止零重绘** | `stage` 仅在 `Clutter.EventType.MOTION` 发生且光标处于控件外扩 `42px` 内时更新局部高光并请求单次重绘，事件原样 `EVENT_PROPAGATE` 透传；静止时无动画循环或逐帧定时器，移出控件后权重归零无残留。 | 已验证通过 |
+| **控件与交互** | 控制中心开关、苹果蓝滑块、日历、全局弹出菜单、GTK4 `prefs.js` 全部滑条与预设下拉框数值双向同步；窗口按钮保留右上角，底部常驻悬浮 Dock 点击正常。 | 已验证通过 |
+| **明暗外观与可读性** | `./tests/shot.sh dark` 与 `./tests/shot.sh light` 实拍验证深色暗夜水晶（蓝宝石灰底 + 白字）与浅色冰透石英（石英白底 + 深蓝黑字 `#101E3A`）两套主题对比度清晰，无横向溢出或裁切。 | 已验证通过 |
+| **回退与无障碍偏好** | 支持手动切换 `Ultra` / `Standard` / `Lite`；开启系统 `high-contrast` 时自动切换 `Lite` 实色底（关闭折射/色散/模糊，保留圆角轮廓、主题与全部读数）。 | 已验证通过 |
+| **资源生命周期** | 沙箱测试反复开关扩展、切换明暗与分辨率，离屏纹理按 `1.25×` 容量复用，`disable()` 时完整释放全部信号、克隆源、计时器与样式表，无重复绑定。 | 已验证通过 |
+| **真实物理屏幕最终会话** | Wayland 下当前用户会话自 `15:18` 起尚未注销重登，已将最新版扩展与主题完整部署至用户目录并写入自动启用列表，待用户**注销重登或重启一次**即可在物理屏幕完成最终目视验收。 | 待用户重登激活 |
+
+---
+
+## 四、常用命令速查
 
 ```bash
-./scripts/apply.sh --dry-run
-```
+cd /home/lbx/LBXWorkSpace/AGlassDesk/buildspace
 
-确认后正式应用（默认深色暗夜玻璃；如想保留自己现在的壁纸，可加 `--skip-wallpaper`）：
-
-```bash
-./scripts/apply.sh
-# 或保留当前壁纸：
-./scripts/apply.sh --skip-wallpaper
-```
-
-> **Wayland 首次生效提示**：
-> `apply.sh` 执行后，主题、图标、窗口按钮、Dock 位置和 GTK4 样式会立即生效；但 GNOME Shell 在 Wayland 会话下首次识别刚安装到 `~/.local/share/gnome-shell/extensions/` 的**全新扩展**，需要 **注销并重新登录一次**。重新登录后 `aglassdesk@aglassdesk.local` 会自动启用，此后所有开关、调参、明暗切换全部实时生效，无需再注销。
-
-### 2. 日常切换与调参
-
-```bash
-# 一键切换深色暗夜玻璃 <-> 浅色冰透玻璃（同步切 GTK3/GTK4/Shell/图标/指针/壁纸/着色器预设）
-./scripts/switch-mode.sh toggle
-./scripts/switch-mode.sh dark
-./scripts/switch-mode.sh light
-
-# 打开图形化实时调参面板（GTK4 / Libadwaita）
+# 打开图形化设置窗口（含 macOS 27 通透度总滑块、预设、分区开关）
 ./scripts/toggle-glass.sh prefs
 
-# 一键暂停 / 恢复液态玻璃效果（实时，不注销）
-./scripts/toggle-glass.sh toggle
-./scripts/toggle-glass.sh off
-./scripts/toggle-glass.sh on
+# 一键切换深色 / 浅色液态玻璃
+./scripts/switch-mode.sh toggle
 
-# 性能模式切换（插电用 dynamic，笔记本不插电续航优先可切 eco）
-./scripts/toggle-glass.sh dynamic
-./scripts/toggle-glass.sh eco
+# 命令行直接调节 macOS 27 通透度 (0.0 磨砂 ~ 1.0 清透水晶)
+./scripts/toggle-glass.sh clarity 0.75
 
-# 套用光学预设
-./scripts/toggle-glass.sh preset clear-crystal   # 高通透强折射水晶
-./scripts/toggle-glass.sh preset subtle-frost    # 低功耗细腻柔光
-./scripts/toggle-glass.sh status                 # 查看当前参数
+# 开关桌面左侧时钟与系统状态玻璃小组件
+./scripts/toggle-glass.sh widgets toggle
+
+# 切换渲染档位 (ultra / standard / lite)
+./scripts/toggle-glass.sh ultra
+./scripts/toggle-glass.sh standard
+
+# 查看当前真实渲染档位与光学参数
+./scripts/toggle-glass.sh status
+
+# 一键无损还原回原生 Ubuntu 24.04 桌面
+./scripts/restore.sh          # 附加 --purge 可同时移除已安装主题与扩展文件
 ```
-
-### 3. 一键无损还原
-
-`apply.sh` 每次运行前都会自动把原桌面配置完整备份到 `~/.local/share/aglassdesk/backups/<时间戳>/`（并更新 `latest` 软链）。
-
-随时可通过一条命令完全回到原生 Ubuntu 24.04 桌面：
-
-```bash
-# 仅还原桌面配置（保留已安装的主题与扩展文件，方便以后再启用）
-./scripts/restore.sh
-
-# 彻底还原配置 + 删除用户目录下安装的 MacTahoe 主题、图标、光标、壁纸与扩展
-./scripts/restore.sh --purge
-```
-
----
-
-## 四、自测结果记录
-
-执行 `./tests/self-test.sh` 的全量隔离自测结果（**11 passed, 0 failed**）：
-
-1. **主题与资产校验**：`MacTahoe-Dark` / `MacTahoe-Light`（GNOME Shell 46 + GTK3 + GTK4 + `--blur` + `--right`）、图标、指针与壁纸均存在且编译干净（无残留未编译 SCSS 变量）。
-2. **脚本静态检查与预演**：全部脚本通过 `bash -n`，`apply.sh --dry-run` 零副作用通过。
-3. **Schema 与 GLSL 一致性**：`glib-compile-schemas --strict` 通过；28 个 GLSL uniform 变量、26 个 GSettings 键、4 套预设 100% 一致。
-4. **全隔离沙箱全流程回归**：在临时沙箱 `HOME` + 隔离 D-Bus 中完整跑通 `apply -> switch-mode light/dark -> toggle-glass eco/dynamic/preset/off/on -> restore --purge`。
-5. **无头 GNOME Shell 46.0 实机 GPU 渲染验证**：在隔离无头 Wayland GNOME Shell 46.0（1280×720 虚拟显示器 + 本机 Intel Mesa 驱动）中实际加载并激活 `aglassdesk@aglassdesk.local`（`state=ACTIVE`、`error=''`），实时编译 `liquid-glass.glsl` 并完成多组件首帧 GPU 绘制，动态切换深/浅色、悬浮顶栏、Eco/Dynamic 模式、开关扩展全程零错误。
-6. **GTK4 设置面板验证**：`prefs.js` 在无头 Wayland 会话下正常拉起无异常。
-
----
-
-## 五、常见问题与排查
-
-- **Q1：应用后没立刻看到液态折射？**
-  - 首次安装全新 GNOME 扩展在 Wayland 下需注销重新登录一次；登录后运行 `./scripts/toggle-glass.sh status` 或 `gnome-extensions info aglassdesk@aglassdesk.local` 应显示 `State: ACTIVE`。
-- **Q2：部分第三方软件（如 Chrome / Electron 应用）窗口内部不是全透明液态玻璃？**
-  - GNOME Shell 的合成器着色器主要作用于 Shell 原生界面（顶栏、Dock、快捷控制中心、日历通知、OSD、概览），GTK3/GTK4/Libadwaita 应用会套用 MacTahoe 半透明模糊主题；Chrome/VS Code 等第三方应用可按需在其自身外观设置中开启透明/跟随系统深浅色。
-- **Q3：如何调整顶栏为“悬浮胶囊”样式？**
-  - 运行 `./scripts/toggle-glass.sh prefs`，切到“应用区域与圆角”分页，打开 **顶部状态栏悬浮胶囊样式** 开关即可实时生效。
-- **Q4：笔记本不插电时想更省电？**
-  - 执行 `./scripts/toggle-glass.sh eco` 切换到省电模式，或 `./scripts/toggle-glass.sh off` 临时一键暂停着色器。

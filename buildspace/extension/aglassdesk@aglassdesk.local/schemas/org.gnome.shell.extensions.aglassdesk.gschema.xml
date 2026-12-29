@@ -16,20 +16,33 @@
 
     <key name="backdrop-mode" type="s">
       <default>'dynamic'</default>
-      <summary>Backdrop capture mode</summary>
-      <description>'dynamic' captures live screen (windows + wallpaper) behind glass surfaces; 'eco' refracts the wallpaper clone for minimal GPU load.</description>
+      <summary>Rendering tier (Ultra / Standard / Lite)</summary>
+      <description>'dynamic' = Ultra full optical refraction; 'eco' = Standard low-power glass; 'lite' = Lite opaque high-contrast fallback.</description>
     </key>
 
     <key name="appearance-mode" type="s">
       <default>'auto'</default>
       <summary>Glass appearance mode</summary>
-      <description>'auto' follows GNOME color-scheme; 'dark' forces dark liquid glass; 'light' forces light ice glass.</description>
+      <description>'auto' follows GNOME color-scheme; 'dark' forces dark liquid glass; 'light' forces light quartz glass.</description>
+    </key>
+
+    <key name="glass-clarity" type="d">
+      <default>0.62</default>
+      <range min="0.0" max="1.0"/>
+      <summary>macOS 27 Liquid Glass clarity vs frostedness slider</summary>
+      <description>0.0 = heavily frosted opaque reading glass; 1.0 = ultra-clear refractive liquid crystal.</description>
+    </key>
+
+    <key name="pointer-light" type="b">
+      <default>true</default>
+      <summary>Pointer-following radial specular highlight</summary>
+      <description>Illuminates glass surfaces and curved bevel rims dynamically beneath the mouse cursor while hovered.</description>
     </key>
 
     <key name="manage-shell-theme" type="b">
       <default>true</default>
       <summary>Load MacTahoe GNOME Shell theme automatically</summary>
-      <description>Automatically load MacTahoe-Dark / MacTahoe-Light gnome-shell.css and AGlassDesk translucent overlay stylesheet without requiring the User Themes extension.</description>
+      <description>Automatically load MacTahoe-Dark / MacTahoe-Light gnome-shell.css and AGlassDesk translucent overlay stylesheet.</description>
     </key>
 
     <key name="dark-shell-theme" type="s">
@@ -44,55 +57,55 @@
 
     <!-- Optical Liquid Glass parameters -->
     <key name="refraction-strength" type="d">
-      <default>0.62</default>
+      <default>0.72</default>
       <range min="0.0" max="1.5"/>
       <summary>Refraction strength</summary>
     </key>
 
     <key name="bezel-width" type="d">
-      <default>22.0</default>
+      <default>20.0</default>
       <range min="4.0" max="64.0"/>
       <summary>Glass lens bevel width (logical pixels)</summary>
     </key>
 
     <key name="blur-radius" type="d">
-      <default>14.0</default>
+      <default>12.0</default>
       <range min="0.0" max="36.0"/>
       <summary>Frosted blur softness (logical pixels)</summary>
     </key>
 
     <key name="chromatic-dispersion" type="d">
-      <default>0.38</default>
+      <default>0.28</default>
       <range min="0.0" max="1.0"/>
       <summary>RGB chromatic aberration along curved glass edges</summary>
     </key>
 
     <key name="fresnel-gloss" type="d">
-      <default>0.72</default>
+      <default>0.65</default>
       <range min="0.0" max="1.5"/>
       <summary>Fresnel rim highlight intensity</summary>
     </key>
 
     <key name="specular-strength" type="d">
-      <default>0.58</default>
+      <default>0.55</default>
       <range min="0.0" max="1.5"/>
       <summary>Directional specular glass glare</summary>
     </key>
 
     <key name="edge-glow" type="d">
-      <default>0.42</default>
+      <default>0.38</default>
       <range min="0.0" max="1.0"/>
       <summary>Ambient color caustic glow along rim</summary>
     </key>
 
     <key name="tint-opacity" type="d">
-      <default>0.34</default>
+      <default>0.32</default>
       <range min="0.0" max="0.85"/>
       <summary>Adaptive glass tint opacity</summary>
     </key>
 
     <key name="inner-shadow" type="d">
-      <default>0.26</default>
+      <default>0.22</default>
       <range min="0.0" max="1.0"/>
       <summary>Subtle glass depth shading</summary>
     </key>
@@ -116,15 +129,15 @@
     </key>
 
     <key name="popup-corner-radius" type="d">
-      <default>22.0</default>
-      <range min="4.0" max="36.0"/>
-      <summary>Quick settings, calendar, and notification card corner radius (logical px)</summary>
+      <default>26.0</default>
+      <range min="4.0" max="38.0"/>
+      <summary>Control Center, calendar, menu, and modal card corner radius (logical px)</summary>
     </key>
 
     <!-- Per-component toggles -->
     <key name="enable-panel" type="b">
       <default>true</default>
-      <summary>Apply Liquid Glass to top panel</summary>
+      <summary>Apply Liquid Glass to top menu bar</summary>
     </key>
 
     <key name="enable-dock" type="b">
@@ -134,7 +147,7 @@
 
     <key name="enable-quick-settings" type="b">
       <default>true</default>
-      <summary>Apply Liquid Glass to Quick Settings panel</summary>
+      <summary>Apply Liquid Glass to Control Center (Quick Settings)</summary>
     </key>
 
     <key name="enable-date-menu" type="b">
@@ -142,14 +155,24 @@
       <summary>Apply Liquid Glass to Calendar and Notifications popover</summary>
     </key>
 
+    <key name="enable-menus" type="b">
+      <default>true</default>
+      <summary>Apply Liquid Glass to all popup menus, right-click menus, modals, and app folders</summary>
+    </key>
+
     <key name="enable-osd" type="b">
       <default>true</default>
-      <summary>Apply Liquid Glass to OSD and notification banners</summary>
+      <summary>Apply Liquid Glass to OSD, switcher, and notification banners</summary>
     </key>
 
     <key name="enable-overview" type="b">
       <default>true</default>
-      <summary>Apply blurred glass backdrop to Overview</summary>
+      <summary>Apply Launchpad blurred glass backdrop to Overview &amp; App Grid</summary>
+    </key>
+
+    <key name="enable-desktop-widgets" type="b">
+      <default>true</default>
+      <summary>Show macOS 27 Liquid Glass desktop widgets (Clock/Date &amp; System Monitor)</summary>
     </key>
 
   </schema>

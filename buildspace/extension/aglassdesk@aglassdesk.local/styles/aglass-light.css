@@ -1,39 +1,49 @@
-/* AGlassDesk Liquid Glass Shell Overlay — Light Ice Mode (GNOME Shell 46)
- * Keeps dark ink legible over bright translucent refractive ice glass.
+/* AGlassDesk 2.0 — macOS 27 Golden Gate x LBX Liquid Glass Overlay (Light Quartz Mode, GNOME Shell 46)
+ * Keeps crisp dark ink (#101E3A) legible over bright refractive quartz glass with
+ * Apple System Blue (#007AFF) active controls and luminous white specular highlights.
  */
 
+/* ===== 1. Top Menu Bar ===== */
 #panel.aglass-panel {
-  background-color: rgba(255, 255, 255, 0.06) !important;
-  box-shadow: none !important;
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  box-shadow: inset 0 -1px 0 0 rgba(255, 255, 255, 0.45) !important;
   border-bottom: none !important;
-  color: rgba(20, 24, 34, 0.94);
+  color: #101e3a;
+}
+
+#panel.aglass-panel .panel-corner {
+  -panel-corner-radius: 0;
+  -panel-corner-background-color: transparent;
+  -panel-corner-border-color: transparent;
 }
 
 #panel.aglass-panel.aglass-panel-floating {
   margin: 6px 12px 0 12px;
   border-radius: 14px;
+  box-shadow: none !important;
 }
 
 #panel.aglass-panel .panel-button {
-  color: rgba(20, 24, 34, 0.94);
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.55);
+  color: #101e3a;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.60);
   border-radius: 999px;
-  transition-duration: 150ms;
+  transition-duration: 140ms;
 }
 
 #panel.aglass-panel .panel-button:hover,
 #panel.aglass-panel .panel-button:active,
-#panel.aglass-panel .panel-button:checked {
-  background-color: rgba(255, 255, 255, 0.34) !important;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+#panel.aglass-panel .panel-button:checked,
+#panel.aglass-panel .panel-button:overview {
+  background-color: rgba(255, 255, 255, 0.42) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72) !important;
 }
 
-/* Bottom floating dock capsule */
+/* ===== 2. Bottom Floating Dock Capsule ===== */
 #dashtodockContainer.bottom #dash .dash-background.aglass-dock-bg,
 #dash .dash-background.aglass-dock-bg {
-  background-color: rgba(255, 255, 255, 0.05) !important;
+  background-color: rgba(255, 255, 255, 0.03) !important;
   border: none !important;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22) !important;
+  box-shadow: 0 12px 28px -10px rgba(16, 36, 83, 0.24) !important;
   border-radius: 24px !important;
 }
 
@@ -41,60 +51,298 @@
   margin-bottom: 8px;
 }
 
+#dashtodockContainer #dash .dash-separator {
+  background-color: rgba(16, 30, 58, 0.20) !important;
+}
+
 #dashtodockContainer #dash .app-well-app:hover .overview-icon,
 #dashtodockContainer #dash .show-apps:hover .overview-icon {
-  background-color: rgba(255, 255, 255, 0.32);
+  background-color: rgba(255, 255, 255, 0.42) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.68);
   border-radius: 16px;
 }
 
-/* Quick Settings, Calendar & Popover cards */
+/* ===== 3. Control Center (Quick Settings) & Calendar/Notifications (DateMenu) ===== */
 .popup-menu-boxpointer.aglass-boxpointer {
-  -arrow-background-color: rgba(255, 255, 255, 0.01) !important;
+  -arrow-background-color: rgba(255, 255, 255, 0.005) !important;
   -arrow-border-color: transparent !important;
   -arrow-border-width: 0px !important;
+  -arrow-box-shadow: none !important;
   background-color: transparent !important;
   box-shadow: none !important;
 }
 
-.aglass-popup-surface {
-  background-color: rgba(255, 255, 255, 0.08) !important;
+.aglass-popup-surface,
+.quick-settings.aglass-popup-surface {
+  background-color: rgba(255, 255, 255, 0.03) !important;
   border: none !important;
-  box-shadow: 0 16px 42px rgba(15, 23, 42, 0.22) !important;
-  border-radius: 22px !important;
-  color: rgba(20, 24, 34, 0.94);
+  box-shadow: 0 14px 32px -10px rgba(16, 36, 83, 0.22) !important;
+  border-radius: 26px !important;
+  color: #101e3a;
 }
 
 .aglass-popup-surface .quick-toggle,
 .aglass-popup-surface .quick-menu-toggle,
+.aglass-popup-surface .quick-settings-system-item .icon-button,
+.aglass-popup-surface .quick-settings-system-item > StBoxLayout > StButton,
 .aglass-popup-surface .icon-button,
+.aglass-popup-surface .button,
 .aglass-popup-surface .message,
 .aglass-popup-surface .calendar,
+.aglass-popup-surface .datemenu-today-button,
 .aglass-popup-surface .events-button,
 .aglass-popup-surface .world-clocks-button,
 .aglass-popup-surface .weather-button {
-  background-color: rgba(255, 255, 255, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  box-shadow: none;
-  border-radius: 16px;
-  color: rgba(20, 24, 34, 0.94);
+  background-color: rgba(255, 255, 255, 0.48) !important;
+  border: 1px solid rgba(255, 255, 255, 0.76) !important;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.65) !important;
+  border-radius: 22px;
+  color: #101e3a !important;
+}
+
+.aglass-popup-surface .quick-toggle,
+.aglass-popup-surface .quick-menu-toggle {
+  border-radius: 999px !important;
+}
+
+.aglass-popup-surface .quick-menu-toggle .quick-toggle,
+.aglass-popup-surface .quick-menu-toggle .quick-toggle:hover,
+.aglass-popup-surface .quick-menu-toggle .quick-toggle:checked,
+.aglass-popup-surface .quick-menu-toggle .quick-toggle-arrow,
+.aglass-popup-surface .quick-menu-toggle .quick-toggle-arrow:hover,
+.aglass-popup-surface .quick-menu-toggle .quick-toggle-arrow:checked {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #101e3a !important;
+}
+
+.aglass-popup-surface .quick-menu-toggle .quick-toggle .quick-toggle-icon {
+  background-color: rgba(16, 30, 58, 0.10) !important;
+  color: #101e3a !important;
+  border-radius: 999px !important;
+}
+
+.aglass-popup-surface .quick-menu-toggle .quick-toggle:checked .quick-toggle-icon {
+  background-color: #007AFF !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 10px rgba(0, 122, 255, 0.36) !important;
 }
 
 .aglass-popup-surface .quick-toggle:hover,
-.aglass-popup-surface .message:hover {
-  background-color: rgba(255, 255, 255, 0.58);
+.aglass-popup-surface .quick-menu-toggle:hover,
+.aglass-popup-surface .icon-button:hover,
+.aglass-popup-surface .message:hover,
+.aglass-popup-surface .events-button:hover,
+.aglass-popup-surface .world-clocks-button:hover,
+.aglass-popup-surface .weather-button:hover {
+  background-color: rgba(255, 255, 255, 0.66) !important;
+  border-color: rgba(255, 255, 255, 0.90) !important;
 }
 
-.aglass-popup-surface .quick-toggle:checked {
-  background-color: rgba(0, 122, 255, 0.86);
-  border-color: rgba(120, 190, 255, 0.65);
-  color: #ffffff;
+/* Active macOS 27 Apple System Blue (#007AFF) */
+.aglass-popup-surface .quick-toggle:checked,
+.aglass-popup-surface .icon-button:checked {
+  background-color: rgba(0, 122, 255, 0.88) !important;
+  border-color: rgba(145, 205, 255, 0.72) !important;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.42), 0 4px 14px rgba(0, 122, 255, 0.25) !important;
+  color: #ffffff !important;
 }
 
-/* OSD & Notification banners */
-.aglass-osd-surface {
-  background-color: rgba(255, 255, 255, 0.08) !important;
-  border: none !important;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22) !important;
+.aglass-popup-surface .quick-toggle:checked:hover {
+  background-color: rgba(10, 132, 255, 0.95) !important;
+}
+
+.aglass-popup-surface .quick-toggle-menu {
+  background-color: rgba(255, 255, 255, 0.52) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.65) !important;
   border-radius: 22px !important;
-  color: rgba(20, 24, 34, 0.94);
+  color: #101e3a !important;
+}
+
+.aglass-popup-surface .quick-slider {
+  padding: 6px 10px;
+  border-radius: 18px;
+  background-color: rgba(255, 255, 255, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+}
+
+.aglass-popup-surface .slider,
+.slider {
+  height: 20px !important;
+  -barlevel-height: 10px !important;
+  -barlevel-background-color: rgba(16, 30, 58, 0.16) !important;
+  -barlevel-border-width: 0px !important;
+  -barlevel-active-background-color: #007AFF !important;
+  -barlevel-active-border-color: transparent !important;
+  -barlevel-overdrive-color: #FF3B30 !important;
+  -slider-handle-radius: 9px !important;
+  -slider-handle-border-width: 1px !important;
+  -slider-handle-border-color: rgba(16, 30, 58, 0.18) !important;
+  color: #ffffff !important;
+}
+
+.aglass-popup-surface .calendar .calendar-today,
+.aglass-popup-surface .calendar .calendar-day-base:selected {
+  background-color: #007AFF !important;
+  color: #ffffff !important;
+  border-radius: 999px !important;
+  font-weight: 700;
+}
+
+/* ===== 4. Universal Popup Menus, Modals, Banners, OSD, Switcher, App Folders ===== */
+.popup-menu-content.aglass-menu-surface,
+.modal-dialog.aglass-modal-surface,
+.notification-banner.aglass-banner-surface,
+.aglass-osd-surface,
+.switcher-list.aglass-switcher-surface,
+.app-folder-dialog.aglass-folder-surface,
+.candidate-popup-content {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  border: none !important;
+  box-shadow: 0 14px 32px -10px rgba(16, 36, 83, 0.24) !important;
+  border-radius: 22px !important;
+  color: #101e3a !important;
+}
+
+.popup-menu-content.aglass-menu-surface .popup-menu-item {
+  border-radius: 11px !important;
+  padding: 7px 12px !important;
+  color: #101e3a !important;
+}
+
+.popup-menu-content.aglass-menu-surface .popup-menu-item:focus,
+.popup-menu-content.aglass-menu-surface .popup-menu-item:hover,
+.popup-menu-content.aglass-menu-surface .popup-menu-item:selected {
+  background-color: rgba(0, 122, 255, 0.88) !important;
+  color: #ffffff !important;
+}
+
+.popup-menu-content.aglass-menu-surface .popup-separator-menu-item .popup-separator-menu-item-separator {
+  background-color: rgba(16, 30, 58, 0.14) !important;
+}
+
+.modal-dialog.aglass-modal-surface .modal-dialog-linked-button {
+  background-color: rgba(255, 255, 255, 0.52) !important;
+  border: 1px solid rgba(255, 255, 255, 0.76) !important;
+  border-radius: 16px !important;
+  color: #101e3a !important;
+}
+
+.modal-dialog.aglass-modal-surface .modal-dialog-linked-button:hover {
+  background-color: rgba(0, 122, 255, 0.88) !important;
+  color: #ffffff !important;
+}
+
+/* ===== 5. Overview & App Grid (macOS Launchpad) ===== */
+#overviewGroup {
+  background-color: rgba(240, 246, 255, 0.10) !important;
+}
+
+#overview .search-entry,
+.search-entry {
+  background-color: rgba(255, 255, 255, 0.46) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  border-radius: 999px !important;
+  color: #101e3a !important;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.65), 0 6px 20px rgba(16, 36, 83, 0.16) !important;
+}
+
+#overview .search-entry:focus,
+.search-entry:focus {
+  background-color: rgba(255, 255, 255, 0.68) !important;
+  border-color: rgba(0, 122, 255, 0.85) !important;
+}
+
+.overview-tile .overview-icon,
+.app-well-app .overview-icon {
+  border-radius: 22px !important;
+}
+
+.overview-tile:hover,
+.overview-tile:focus,
+.overview-tile:selected {
+  background-color: rgba(255, 255, 255, 0.36) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65) !important;
+  border-radius: 22px !important;
+}
+
+.app-folder {
+  background-color: rgba(255, 255, 255, 0.42) !important;
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  border-radius: 26px !important;
+}
+
+.workspace-background {
+  border-radius: 22px !important;
+}
+
+/* ===== 6. macOS 27 Liquid Glass Desktop Widgets ===== */
+.aglass-widget-card {
+  background-color: rgba(255, 255, 255, 0.03) !important;
+  border-radius: 24px;
+  padding: 18px 20px;
+  color: #101e3a;
+}
+
+.aglass-widget-clock {
+  font-size: 34pt;
+  font-weight: 300;
+  color: #0d1b36;
+  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.55);
+}
+
+.aglass-widget-date {
+  font-size: 11pt;
+  font-weight: 600;
+  color: #172748;
+  margin-top: 2px;
+}
+
+.aglass-widget-sub {
+  font-size: 9pt;
+  font-weight: 500;
+  color: rgba(23, 39, 72, 0.75);
+  margin-top: 4px;
+}
+
+.aglass-widget-title {
+  font-size: 9.5pt;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: rgba(23, 39, 72, 0.72);
+  margin-bottom: 8px;
+}
+
+.aglass-widget-metric-label {
+  font-size: 9.5pt;
+  font-weight: 600;
+  color: #101e3a;
+}
+
+.aglass-widget-metric-val {
+  font-size: 9.5pt;
+  font-weight: 700;
+  color: #0062d6;
+}
+
+.aglass-widget-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background-color: rgba(16, 30, 58, 0.14);
+  margin-top: 4px;
+  margin-bottom: 8px;
+}
+
+.aglass-widget-bar-fill {
+  height: 7px;
+  border-radius: 999px;
+  background-color: #007AFF;
+}
+
+.aglass-widget-bar-fill-green {
+  height: 7px;
+  border-radius: 999px;
+  background-color: #28CD41;
 }
