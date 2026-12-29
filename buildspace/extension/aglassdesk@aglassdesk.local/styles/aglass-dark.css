@@ -64,7 +64,8 @@
 }
 
 /* ===== 3. Control Center (Quick Settings) & Calendar/Notifications (DateMenu) ===== */
-.popup-menu-boxpointer.aglass-boxpointer {
+.popup-menu-boxpointer.aglass-boxpointer,
+.candidate-popup-boxpointer.aglass-boxpointer {
   -arrow-background-color: rgba(14, 20, 38, 0.005) !important;
   -arrow-border-color: transparent !important;
   -arrow-border-width: 0px !important;
@@ -209,13 +210,66 @@
 .notification-banner.aglass-banner-surface,
 .aglass-osd-surface,
 .switcher-list.aglass-switcher-surface,
-.app-folder-dialog.aglass-folder-surface,
-.candidate-popup-content {
+.app-folder-dialog.aglass-folder-surface {
   background-color: rgba(14, 20, 38, 0.015) !important;
   border: none !important;
   box-shadow: 0 14px 34px -10px rgba(5, 10, 26, 0.45) !important;
   border-radius: 22px !important;
   color: #f6f9ff !important;
+}
+
+/* macOS 27 Chinese Input Method (IBus) Frosted Liquid Glass Candidate Bar */
+.candidate-popup-content {
+  background-color: rgba(20, 28, 48, 0.94) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-radius: 16px !important;
+  padding: 9px 12px !important;
+  box-shadow: 0 12px 28px -8px rgba(4, 10, 24, 0.55) !important;
+  color: #f6f9ff !important;
+}
+
+.candidate-popup-content.aglass-candidate-surface {
+  background-color: rgba(16, 24, 44, 0.42) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.20), 0 14px 30px -8px rgba(4, 10, 24, 0.52) !important;
+  border-radius: 16px !important;
+}
+
+.candidate-popup-text {
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  padding: 1px 4px 3px 4px !important;
+}
+
+.candidate-box {
+  padding: 4px 9px !important;
+  border-radius: 9px !important;
+  color: #eef4ff !important;
+}
+
+.candidate-index {
+  color: rgba(210, 224, 255, 0.78) !important;
+  font-weight: 600 !important;
+}
+
+.candidate-label {
+  color: #f8fbff !important;
+  font-weight: 500 !important;
+}
+
+.candidate-box:hover {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.candidate-box:selected {
+  background-color: #0A84FF !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.32), 0 2px 8px rgba(10, 132, 255, 0.40) !important;
+  color: #ffffff !important;
+}
+
+.candidate-box:selected .candidate-index,
+.candidate-box:selected .candidate-label {
+  color: #ffffff !important;
 }
 
 /* Fix Notification Banner horizontal expansion & crisp macOS 27 readability */
@@ -408,4 +462,68 @@
   height: 7px;
   border-radius: 999px;
   background-color: #30D158;
+}
+
+.aglass-widget-bar-fill-cyan {
+  height: 7px;
+  border-radius: 999px;
+  background-color: #64D2FF;
+}
+
+.aglass-widget-bar-fill-amber {
+  height: 7px;
+  border-radius: 999px;
+  background-color: #FF9F0A;
+}
+
+.aglass-widget-badge {
+  font-size: 8.5pt;
+  font-weight: 600;
+  color: #7cc4ff;
+  background-color: rgba(10, 132, 255, 0.20);
+  border: 1px solid rgba(130, 196, 255, 0.30);
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-bottom: 6px;
+}
+
+.aglass-widget-subtile {
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 15px;
+  padding: 8px 10px;
+}
+
+.aglass-widget-subtile-key {
+  font-size: 8.5pt;
+  font-weight: 600;
+  color: rgba(214, 226, 255, 0.76);
+}
+
+.aglass-widget-subtile-val {
+  font-size: 14pt;
+  font-weight: 700;
+  color: #ffffff;
+  margin-top: 2px;
+}
+
+.aglass-widget-subtile-note {
+  font-size: 8pt;
+  font-weight: 500;
+  color: rgba(190, 212, 255, 0.68);
+  margin-top: 1px;
+}
+
+.aglass-widget-speed-val {
+  font-size: 11.5pt;
+  font-weight: 700;
+  margin-top: 3px;
+}
+
+.aglass-speed-down {
+  color: #64D2FF;
+}
+
+.aglass-speed-up {
+  color: #30D158;
 }

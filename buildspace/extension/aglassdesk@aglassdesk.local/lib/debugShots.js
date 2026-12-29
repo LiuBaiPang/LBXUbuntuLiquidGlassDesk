@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
+import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
@@ -142,6 +143,44 @@ export async function runDebugShots() {
 
         // Capture 08-window-glass FIRST while Settings is cleanly focused!
         await shot(dir, '08-window-glass');
+
+        // 10. Simulate live Chinese Input Method (IBus) candidate popup right over high-contrast IDE text!
+        const imeBp = new BoxPointer.BoxPointer(St.Side.TOP);
+        imeBp.style_class = 'candidate-popup-boxpointer';
+        const imeContent = new St.BoxLayout({
+            style_class: 'candidate-popup-content',
+            vertical: true,
+        });
+        const preedit = new St.Label({
+            style_class: 'candidate-popup-text',
+            text: 'xian z |',
+        });
+        imeContent.add_child(preedit);
+        const candRow = new St.BoxLayout({ vertical: false });
+        const cands = [
+            ['1', '现在', true],
+            ['2', '县在', false],
+            ['3', '显在', false],
+            ['4', '限在', false],
+            ['5', '献在', false],
+        ];
+        for (const [idxTxt, wordTxt, sel] of cands) {
+            const cBox = new St.BoxLayout({ style_class: 'candidate-box' });
+            if (sel)
+                cBox.add_style_pseudo_class('selected');
+            cBox.add_child(new St.Label({ style_class: 'candidate-index', text: idxTxt }));
+            cBox.add_child(new St.Label({ style_class: 'candidate-label', text: wordTxt }));
+            candRow.add_child(cBox);
+        }
+        imeContent.add_child(candRow);
+        imeBp.bin.set_child(imeContent);
+        Main.uiGroup.add_child(imeBp);
+        imeBp.set_position(560, 72);
+        imeBp.show();
+        await sleep(500);
+        await shot(dir, '10-ime-candidate');
+        imeBp.destroy();
+        await sleep(200);
 
         // Trigger live Notification Banner right over the white-on-black text backdrop
         Main.notify(

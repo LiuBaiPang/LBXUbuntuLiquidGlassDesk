@@ -1,4 +1,4 @@
-# LBXUbuntuLiquidGlassDesk (AGlassDesk 3.0)
+# LBXUbuntuLiquidGlassDesk (AGlassDesk 3.1)
 
 面向 **Ubuntu 24.04 LTS（GNOME Shell 46.0 / Wayland）** 的 **macOS 27 Golden Gate × LBX Liquid Glass 1.0** 全桌面与应用窗口液态玻璃实现。
 
@@ -15,8 +15,17 @@
    - **应用启动器与 Dock 固定图标**：安装 `液态玻璃与光效设置` 桌面应用图标并固定至底部悬浮 Dock。
 3. **Apple 官方 macOS 4K 壁纸库（`MACwallpaper`）**
    - 内置并自动将 `/media/lbx/系统/Users/wo121/Pictures/MACwallpaper` 下 14 张 Apple 官方 4K 壁纸（Tahoe / Sonoma / Ventura / Monterey / Big Sur 日夜全系列）同时集成到 **系统「设置 -> 外观」** 与 **AGlassDesk 设置中心「苹果官方壁纸」缩略图画廊**，支持一键切换。
-4. **macOS 原生窗口开合与神奇灯（Genie Effect）动画（`lib/windowAnimations.js`）**
-   - 基于 `Clutter.DeformEffect` 20×20 实时网格曲面变形与 `Clutter.Timeline` 帧时钟同步：
+4. **macOS 27 左侧五合一系统状态液态玻璃小组件墙（`lib/desktopWidgets.js`）**
+   - 读取本机真实硬件遥测（每 2 秒无感刷新，零子进程开销），支持 **左上角双列 Bento 瀑布流** 与 **单列贴左垂直排列** 切换及单卡独立开关：
+     - **① 时钟 · 日期 · 连续运行时长**：时间、星期、开机累计时长与当前折射档位；
+     - **② 核心算力 · 内存 · 电源能效**：CPU 实时负载 `%` + 多核平均主频 `GHz`、物理内存占用与电池电量/充放电功率；
+     - **③ 磁盘与挂载分区容量**：自动识别 Ubuntu 系统盘 `/` 及 `/media/<用户>/*` 已挂载磁盘，高占用分区自动切换琥珀预警色条；
+     - **④ 硬件温控与系统负载 2×2 矩阵**：CPU 封装温度、NVMe 固态温度、Wi-Fi/主板温度与系统平均负载/活跃进程数；
+     - **⑤ 实时网络上下行速率**：自动过滤回环与代理虚拟网卡（如 `Mihomo` / `tun`），精准显示物理网卡实时 `↓ 下行 / ↑ 上行` 网速与累计流量。
+5. **中文输入法（IBus）候选词框高可读磨砂液态玻璃（`lib/surfaceManager.js`）**
+   - 自动捕获 `candidate-popup-boxpointer` / `candidate-popup-content`，施加 22px 四通道丝绒高斯模糊与深邃蓝宝石/冰石英高对比磨砂背板 + 苹果蓝（`#0A84FF` / `#007AFF`）选中候选胶囊，彻底消除候选词浮在编辑器代码/文字上方时的透明重叠干扰。
+6. **macOS 原生窗口开合与神奇灯（Genie Effect）动画（`lib/windowAnimations.js` + `shaders/genie.glsl`）**
+   - 基于逐像素解析逆映射 GLSL S 形曲面漏斗着色器：
      - **软件关闭动画**：支持 **macOS 神奇灯 S 形曲面漏斗吸入底部 Dock（`macos-genie`，默认）** 与 **macOS Aqua 灵动弹性收缩渐隐（`macos-spring`）** 两种苹果原生风格一键切换。
      - **最小化 / 还原动画**：真实 S 形曲面神奇灯变形吸入 / 弹出对应 Dock 应用图标。
      - **软件启动动画**：丝滑 `EASE_OUT_BACK` 苹果弹性弹出。

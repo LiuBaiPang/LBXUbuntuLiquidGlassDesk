@@ -463,6 +463,31 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         });
         window.add(surfacePage);
 
+        const widgetSuiteGroup = new Adw.PreferencesGroup({
+            title: 'macOS 27 左侧系统状态液态玻璃小组件墙',
+            description: '全部读取本机真实传感器（CPU 负载/主频、内存、电池功率、核心/NVMe 温度、实时网速、磁盘容量），每 2 秒无感刷新。',
+        });
+        surfacePage.add(widgetSuiteGroup);
+
+        addSwitchRow(widgetSuiteGroup, settings, 'enable-desktop-widgets', '启用桌面左侧液态玻璃小组件总开关', '在壁纸上显示实时折射系统监控组件（普通窗口自然覆盖其上）');
+        addComboRow(
+            widgetSuiteGroup,
+            settings,
+            'widget-layout',
+            '桌面小组件排布方式',
+            '双列 Bento 瀑布流可在 1080p 与高分屏左上角优雅容纳全部 5 张系统状态卡片',
+            ['bento', 'column'],
+            [
+                'macOS 27 左上角双列 Bento 瀑布流 (推荐)',
+                '单列贴左边缘垂直排布',
+            ]
+        );
+        addSwitchRow(widgetSuiteGroup, settings, 'show-widget-clock', '① 时钟 · 日期 · 系统连续运行时长', '显示当前时间、星期、开机运行时长与当前光学折射档位');
+        addSwitchRow(widgetSuiteGroup, settings, 'show-widget-compute', '② 核心算力 · 内存 · 电源能效', '显示 CPU 负载百分比与实时 GHz 主频、物理内存占用及电池/交流供电功率');
+        addSwitchRow(widgetSuiteGroup, settings, 'show-widget-storage', '③ 磁盘与挂载分区容量监控', '显示 Ubuntu 系统盘与已挂载分区剩余空间及高占用预警色条');
+        addSwitchRow(widgetSuiteGroup, settings, 'show-widget-thermal', '④ 硬件温控与系统负载 2×2 矩阵', '实时显示 CPU 封装温度、NVMe 固态温度、Wi-Fi/主板温度与平均负载/进程数');
+        addSwitchRow(widgetSuiteGroup, settings, 'show-widget-network', '⑤ 实时网络上下行吞吐速率', '自动过滤代理虚拟网卡，精准显示物理 Wi-Fi/有线实时 ↓ 下行 / ↑ 上行网速与累计流量');
+
         const targetGroup = new Adw.PreferencesGroup({
             title: '桌面组件液态玻璃覆盖范围',
             description: '支持按区域独立开关光学玻璃材质与设置快捷入口。',
@@ -470,7 +495,6 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         surfacePage.add(targetGroup);
 
         addSwitchRow(targetGroup, settings, 'enable-settings-overlay', '在系统「设置」与「控制中心」显示液态玻璃快捷入口', '在系统设置标题栏显示“✨ 液态玻璃·透明度与光效”按钮，并在右上角控制中心显示通透度滑块');
-        addSwitchRow(targetGroup, settings, 'enable-desktop-widgets', 'macOS 27 桌面液态玻璃小组件', '在壁纸左侧显示实时折射的时钟日期与系统性能玻璃卡片');
         addSwitchRow(targetGroup, settings, 'enable-panel', '顶部苹果菜单栏', '为顶部状态栏启用通透柔焦玻璃');
         addSwitchRow(targetGroup, settings, 'enable-dock', '底部悬浮胶囊 Dock', '为底部常驻 Dock 启用高折射液态玻璃胶囊');
         addSwitchRow(targetGroup, settings, 'enable-quick-settings', '快捷控制中心 (Control Center)', '为右上角控制中心与苹果蓝滑块面板启用液态玻璃');

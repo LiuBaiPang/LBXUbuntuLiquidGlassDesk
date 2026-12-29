@@ -226,7 +226,38 @@
 
     <key name="enable-desktop-widgets" type="b">
       <default>true</default>
-      <summary>Show macOS 27 Liquid Glass desktop widgets (Clock/Date &amp; System Monitor)</summary>
+      <summary>Show macOS 27 Liquid Glass desktop system status widgets</summary>
+    </key>
+
+    <key name="widget-layout" type="s">
+      <default>'bento'</default>
+      <summary>Desktop widgets layout style</summary>
+      <description>'bento' = macOS 27 two-column top-left Bento grid; 'column' = single left-aligned vertical stack.</description>
+    </key>
+
+    <key name="show-widget-clock" type="b">
+      <default>true</default>
+      <summary>Show Clock, Date, and Uptime Liquid Glass widget</summary>
+    </key>
+
+    <key name="show-widget-compute" type="b">
+      <default>true</default>
+      <summary>Show CPU Load/GHz, Memory, and Battery/Power Liquid Glass widget</summary>
+    </key>
+
+    <key name="show-widget-storage" type="b">
+      <default>true</default>
+      <summary>Show Disk and Partition Storage Liquid Glass widget</summary>
+    </key>
+
+    <key name="show-widget-thermal" type="b">
+      <default>true</default>
+      <summary>Show CPU/NVMe/System Thermal and Load 2x2 Bento Liquid Glass widget</summary>
+    </key>
+
+    <key name="show-widget-network" type="b">
+      <default>true</default>
+      <summary>Show Real-Time Network Download/Upload Throughput Liquid Glass widget</summary>
     </key>
 
   </schema>

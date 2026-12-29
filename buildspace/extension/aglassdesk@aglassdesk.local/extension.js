@@ -17,6 +17,12 @@ const STRUCTURAL_KEYS = new Set([
     'enable-osd',
     'enable-overview',
     'enable-desktop-widgets',
+    'widget-layout',
+    'show-widget-clock',
+    'show-widget-compute',
+    'show-widget-storage',
+    'show-widget-thermal',
+    'show-widget-network',
     'enable-window-glass',
     'window-glass-mode',
     'enable-settings-overlay',
@@ -90,7 +96,7 @@ export default class AGlassDeskExtension extends Extension {
         this._settingsIntegration.enable();
         this._windowAnimations.enable();
 
-        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass 3.0 active)');
+        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass 3.1 active)');
         runDebugShots().catch(e => console.error(`AGlassDesk-debug: ${e}`));
     }
 

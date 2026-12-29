@@ -1,4 +1,4 @@
-# AGlassDesk 3.0：macOS 27 Golden Gate × LBX Liquid Glass 1.0 架构与验收说明
+# AGlassDesk 3.1：macOS 27 Golden Gate × LBX Liquid Glass 1.0 架构与验收说明
 
 ## 一、全桌面与应用窗口组件覆盖清单
 
@@ -12,7 +12,9 @@
 | **Apple 官方 macOS 4K 壁纸库** | `prefs.js` 壁纸画廊 + `gnome-background-properties` XML | `/media/lbx/系统/Users/wo121/Pictures/MACwallpaper` 下 14 张 4K 官方壁纸同时出现在系统「设置 -> 外观」与液态玻璃设置中心 |
 | **macOS 窗口开合与神奇灯动画** | `lib/windowAnimations.js` (`GenieDeformEffect`) | 20×20 网格 S 形曲面漏斗吸入 Dock 关闭（可选 Aqua 弹性收缩关闭）、神奇灯最小化/还原、弹性弹出启动 |
 | **通知横幅（Notification Banner）** | `lib/surfaceManager.js` + `styles/aglass-*.css` + `shaders/gaussian-blur.glsl` | 修复 `MacTahoe` 负内边距与 `St.Bin` 子容器收缩导致的单字竖排 Bug；289 点双通道高斯彻底消除黑底白字散斑重影 |
-| **顶部菜单栏 / 底部悬浮 Dock / 控制中心 / 日历 / 全局菜单 / Launchpad / 桌面小组件** | `lib/surfaceManager.js` + `lib/desktopWidgets.js` | 苹果蓝（`#0A84FF` / `#007AFF`）控件、常驻胶囊 Dock、全屏彩透模糊 Launchpad、壁纸左侧实时折射双小组件 |
+| **左侧五合一系统状态小组件墙** | `lib/desktopWidgets.js` | 双列 Bento 瀑布流（或单列）展示：① 时钟与运行时长、② CPU 负载/GHz + 内存 + 电池功率、③ 系统盘与挂载分区容量、④ CPU/NVMe/Wi-Fi 温控与负载 2×2 矩阵、⑤ 实时物理网卡上下行速率 |
+| **中文输入法候选词栏（IBus）** | `lib/surfaceManager.js` + `styles/aglass-*.css` | 自动挂载 `aglass-candidate-surface` 四通道 22px 高斯磨砂与高对比底色，解决候选框透明叠字问题 |
+| **顶部菜单栏 / 底部悬浮 Dock / 控制中心 / 日历 / 全局菜单 / Launchpad** | `lib/surfaceManager.js` | 苹果蓝（`#0A84FF` / `#007AFF`）控件、常驻胶囊 Dock、全屏彩透模糊 Launchpad |
 
 ---
 

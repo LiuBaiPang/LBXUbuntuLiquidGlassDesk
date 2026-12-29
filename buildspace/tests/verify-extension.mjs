@@ -98,6 +98,12 @@ for (const reqKey of [
     'enable-magic-lamp',
     'animation-duration',
     'wallpaper-dir',
+    'widget-layout',
+    'show-widget-clock',
+    'show-widget-compute',
+    'show-widget-storage',
+    'show-widget-thermal',
+    'show-widget-network',
 ]) {
     if (!schema.has_key(reqKey))
         throw new Error(`Missing required v3.0 schema key '${reqKey}'`);

@@ -33,6 +33,15 @@ const CALENDAR_OVERRIDES = Object.freeze({
     bezelWidth: 18.0,
 });
 
+// Input Method Candidate Popup: deep velvet frost + high-contrast reading backing over active editor text
+const CANDIDATE_OVERRIDES = Object.freeze({
+    bezelWidth: 14.0,
+    blurRadius: 22.0,
+    tintOpacity: 0.58,
+    refraction: 0.72,
+    fresnel: 0.80,
+});
+
 function findChildWithStyleClass(actor, className, maxDepth = 4) {
     if (!actor || maxDepth < 0)
         return null;
@@ -72,6 +81,7 @@ export class SurfaceManager {
 
         this._widgets = new DesktopWidgetsManager(
             extensionDir,
+            settings,
             () => this._currentParams(),
             () => this._effectiveBackdropMode()
         );
@@ -449,7 +459,7 @@ export class SurfaceManager {
         const mode = this._effectiveBackdropMode();
         const popupRadius = this._settings.get_double('popup-corner-radius');
 
-        const attachOnce = (target, name, styleClass, radius, extraTarget = null, extraClass = null) => {
+        const attachOnce = (target, name, styleClass, radius, extraTarget = null, extraClass = null, overrides = {}) => {
             if (!target || this._dynamicSurfaces.has(target))
                 return;
             const surface = new GlassSurface(this._extensionDir, {
@@ -465,15 +475,32 @@ export class SurfaceManager {
                 cornersTop: true,
                 cornersBottom: true,
                 params,
+                overrides,
                 onDestroy: dead => this._dynamicSurfaces.delete(dead),
             });
             this._dynamicSurfaces.set(target, surface);
         };
 
-        // 1. Scan Main.uiGroup for popup menus, switcher popups, app-folder dialogs, modals
+        // 1. Scan Main.uiGroup for popup menus, IBus input method candidate popup, switcher popups, app folders, modals
         for (const child of Main.uiGroup?.get_children() ?? []) {
             if (child === qsActor || child === dmActor)
                 continue;
+
+            if ((wantMenus || wantOsd) && child.has_style_class_name?.('candidate-popup-boxpointer')) {
+                const candidateContent = findChildWithStyleClass(child, 'candidate-popup-content', 4);
+                if (candidateContent) {
+                    attachOnce(
+                        candidateContent,
+                        'ime-candidate',
+                        'aglass-candidate-surface',
+                        16.0,
+                        child,
+                        'aglass-boxpointer',
+                        CANDIDATE_OVERRIDES
+                    );
+                }
+                continue;
+            }
 
             if (wantMenus && child.has_style_class_name?.('popup-menu-boxpointer')) {
                 const content = findChildWithStyleClass(child, 'popup-menu-content', 4);
