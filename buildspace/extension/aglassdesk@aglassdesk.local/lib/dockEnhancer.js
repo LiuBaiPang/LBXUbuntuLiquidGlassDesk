@@ -44,13 +44,17 @@ function isDingOrDesktopWindow(metaWin) {
 }
 
 /**
- * AGlassDesk v1.3.1 — macOS Dock Tri-Enhancer for Ubuntu 24.04 (GNOME Shell 46):
+ * AGlassDesk v1.3.2 — macOS Dock Tri-Enhancer for Ubuntu 24.04 (GNOME Shell 46):
  *   1. Fixed-Height Mountain Peak (定高底座山峰波浪) raised-cosine fish-eye hover magnification:
- *      Unclips ubuntu-dock hierarchy WITHOUT any upward/sideways padding overhang (0px intrusion
- *      into application windows), locks the Dock capsule & strut height to its exact resting height
- *      (Δheight === 0px on hover so maximized windows never bounce like a sine wave), aligns the
- *      rightmost Show Apps icon on the exact same horizontal baseline and spacing as all Dock icons,
- *      and passes 100% of clicks above the Dock glass rim straight through to application windows.
+ *      - Transforms ONLY the inner button (`item.child`, or `dash._separator`) — NEVER touching
+ *        `DashItemContainer`'s own `scale_x / scale_y / opacity` transitions! This guarantees
+ *        `DashItemContainer.show(animate)` and `animateOutAndDestroy()` always finish cleanly with
+ *        zero `opacity=0` zombie blank slots when pinning, unpinning, dragging, or closing apps.
+ *      - Unclips ubuntu-dock hierarchy WITHOUT any upward/sideways padding overhang (0px intrusion
+ *        into application windows), locks the Dock capsule & strut height to its exact resting height
+ *        (Δheight === 0px on hover so maximized windows never bounce), aligns the rightmost Show Apps
+ *        icon on the exact same horizontal baseline and spacing as all Dock icons, and passes 100% of
+ *        clicks above the Dock glass rim straight through to application windows.
  *   2. Maximized / Bottom-Touching Window Dark Ambient Vertical Gradient Backdrop:
  *      Smoothly fades in a full-width dark obsidian vertical gradient behind the Dock whenever
  *      any visible window on the active workspace is maximized, fullscreen, or bottom-docked.
@@ -253,6 +257,7 @@ export class DockEnhancer {
             dash._scrollView,
             dash._boxContainer,
             dash._box,
+            dash._showAppsIcon,
         ];
         for (const act of actorsToUnclip) {
             if (!act)
@@ -495,6 +500,34 @@ export class DockEnhancer {
         }
     }
 
+    /**
+     * Returns the inner visual target to scale/translate for Mountain Peak hover:
+     *   - For `DashItemContainer` / `ShowAppsIcon`: ALWAYS `actor.child` (`St.Button`), NEVER
+     *     `actor` itself! `DashItemContainer` owns `actor.scale_x / scale_y / opacity` for
+     *     GNOME Shell's `show(animate)` and `animateOutAndDestroy()` transitions; calling
+     *     `actor.set_scale(...)` on `DashItemContainer` stops its `scale-x` transition with
+     *     `isFinished = false`, preventing `onComplete: () => this.destroy()` from running and
+     *     leaving `opacity = 0` zombie gaps!
+     *   - For `dash._separator`: `actor` itself (`St.Widget`, no `DashItemContainer` wrapper).
+     */
+    _getHoverVisualActor(actor, isSeparator = false) {
+        if (!actor)
+            return null;
+        if (isSeparator)
+            return actor;
+        return actor.child ?? actor;
+    }
+
+    _resetVisualTransform(actor, isSeparator = false) {
+        const target = this._getHoverVisualActor(actor, isSeparator);
+        if (!target)
+            return;
+        target.set_scale(1.0, 1.0);
+        target.translation_x = 0;
+        target.translation_y = 0;
+        target.set_pivot_point(0.0, 0.0);
+    }
+
     _scheduleDockSizeSync() {
         if (this._sizeSyncId || !this._enabled)
             return;
@@ -532,6 +565,21 @@ export class DockEnhancer {
                 dash._boxContainer.vadjustment = null;
         }
 
+        // Self-healing cleanup: destroy any previously orphaned animatingOut zombie container
+        // whose transitions have already completely stopped at opacity 0.
+        for (const child of [...dash._box.get_children()]) {
+            if (child.animatingOut &&
+                child.opacity === 0 &&
+                !child.get_transition?.('scale-x') &&
+                !child.get_transition?.('opacity')) {
+                try {
+                    child.destroy();
+                } catch {
+                    // Ignore
+                }
+            }
+        }
+
         const monIdx = dash._monitorIndex ?? Main.layoutManager.primaryIndex ?? 0;
         const mon = Main.layoutManager.monitors?.[monIdx] ?? Main.layoutManager.primaryMonitor;
         const monWidth = mon?.width ?? 1920;
@@ -562,17 +610,13 @@ export class DockEnhancer {
         entry.effectiveSize = effectiveSize;
         dash._availableIconSizes = [effectiveSize];
 
-        //Temporarily neutralise live hover scales and unlock fixed heights so we measure pure resting height
-        const resetForMeasure = actor => {
-            if (!actor)
-                return;
-            actor.set_scale(1.0, 1.0);
-            actor.translation_x = 0;
-            actor.translation_y = 0;
-        };
-        for (const child of dash._box.get_children())
-            resetForMeasure(child);
-        resetForMeasure(dash._showAppsIcon);
+        // Reset ONLY inner button hover transforms (NEVER touch DashItemContainer's own scale!)
+        for (const item of appItems)
+            this._resetVisualTransform(item, false);
+        if (dash._separator)
+            this._resetVisualTransform(dash._separator, true);
+        if (dash._showAppsIcon)
+            this._resetVisualTransform(dash._showAppsIcon, false);
 
         for (const act of [dash._box, dash._boxContainer, dash._scrollView, dash._dashContainer, dash._background, dash]) {
             if (act)
@@ -599,16 +643,18 @@ export class DockEnhancer {
             dash._box.style = 'padding: 0px; margin: 0px;';
         this._syncBackgroundStyle(entry);
 
-        // Apply 100% identical outer margin, top/bottom padding, and inner icon padding to EVERY
-        // app icon AND the rightmost Show Apps icon so Show Apps sits cleanly spaced and dead-level!
+        // Apply 100% identical outer margin, top/bottom padding, inner icon padding, and unclipping
+        // to EVERY app icon AND the rightmost Show Apps icon so Show Apps sits cleanly spaced and dead-level!
         const styleTile = item => {
             if (!item)
                 return;
+            item.clip_to_allocation = false;
             item.style = `margin: 0 ${itemMarginH}px; padding: 0px;`;
             item.y_align = Clutter.ActorAlign.CENTER;
             const btn = item.child;
             if (!btn)
                 return;
+            btn.clip_to_allocation = false;
             btn.style = `margin: 0 ${tileMarginH}px; padding: ${tileTopPad}px 2px ${tileBottomPad}px 2px;`;
             const ovIcon = item.icon ?? btn.icon ?? btn.child;
             if (ovIcon && ovIcon.has_style_class_name?.('overview-icon'))
@@ -652,19 +698,31 @@ export class DockEnhancer {
             }
         }
 
-        // Flush St styles and lock exact resting heights on `_box`, `_boxContainer`, `_scrollView`,
-        // `_dashContainer`, and `dash`! In Clutter-14, `BoxLayout` multiplies child preferred height by
-        // `child.scale_y`; locking `set_height(...)` makes preferred height 100% invariant to icon scaling
-        // (`Δheight === 0px` on hover -> zero strut/workArea sine-wave bounce!).
+        // Flush St styles and measure pure resting row height directly from the inner `St.Button`s
+        // (`btn.get_preferred_height(-1)` is 100% invariant even if a newly opened `DashItemContainer`
+        // is mid-way through its 200ms `scale_y: 0 -> 1` zoom-in animation!), then lock fixed heights!
         for (const act of [dash._box, dash._boxContainer, dash._scrollView, dash._dashContainer, dash._background, dash])
             act?.ensure_style?.();
 
         if (dash.get_stage()) {
+            let maxBtnH = 0;
+            for (const item of appItems) {
+                if (item.child) {
+                    const [, bh] = item.child.get_preferred_height(-1);
+                    if (bh > maxBtnH)
+                        maxBtnH = bh;
+                }
+            }
+            if (dash._showAppsIcon?.child) {
+                const [, sbh] = dash._showAppsIcon.child.get_preferred_height(-1);
+                if (sbh > maxBtnH)
+                    maxBtnH = sbh;
+            }
             const [, natBoxH] = dash._box.get_preferred_height(-1);
             const [, natDcH] = dash._dashContainer
                 ? dash._dashContainer.get_preferred_height(-1)
                 : [0, natBoxH];
-            const rowH = Math.round(Math.max(natBoxH, natDcH));
+            const rowH = Math.round(Math.max(maxBtnH, natBoxH, natDcH));
             if (rowH > 0) {
                 dash._box.set_height(rowH);
                 if (dash._boxContainer)
@@ -726,7 +784,7 @@ export class DockEnhancer {
     /**
      * When an icon was magnified and the pointer moves UPWARD above the Dock capsule's top edge `bgY`
      * into an application window (e.g. Antigravity's chat input box or bottom toolbar), temporarily
-     * mark the scaled Dock icon actors non-reactive during their ~120ms shrink-back animation so
+     * mark the scaled Dock icon buttons non-reactive during their ~120ms shrink-back animation so
      * Clutter's picker immediately selects the application window underneath on the very first pixel!
      */
     _setDockPickSuppressed(entry, suppress) {
@@ -878,20 +936,23 @@ export class DockEnhancer {
 
         const items = [];
         for (const { actor, isSeparator } of rawActors) {
+            const visual = this._getHoverVisualActor(actor, isSeparator);
             const [tx, ty] = actor.get_transformed_position();
             const [tw, th] = actor.get_transformed_size();
             if (!Number.isFinite(tx) || !Number.isFinite(ty) || tw <= 0 || th <= 0)
                 continue;
 
-            // Exact resting center invariant to live scale_x, scale_y, and translation_x!
-            const restCenterX = (tx + 0.5 * tw) - (actor.translation_x || 0);
-            const sx = Math.max(0.1, actor.scale_x || 1.0);
-            const sy = Math.max(0.1, actor.scale_y || 1.0);
-            const baseW = actor.width > 0 ? actor.width : tw / sx;
-            const baseH = actor.height > 0 ? actor.height : th / sy;
+            // `actor` (`DashItemContainer`) is NEVER translated or hover-scaled by us, so its
+            // transformed box IS the exact resting slot center & base slot width! (For separator,
+            // subtract its own `translation_x`.)
+            const ownShiftX = isSeparator ? (actor.translation_x || 0) : 0;
+            const restCenterX = (tx + 0.5 * tw) - ownShiftX;
+            const baseW = actor.width > 0 ? actor.width : tw;
+            const baseH = actor.height > 0 ? actor.height : th;
 
             items.push({
                 actor,
+                visual,
                 isSeparator,
                 restCenterX,
                 baseW,
@@ -1082,22 +1143,26 @@ export class DockEnhancer {
 
         let cumBefore = 0.0;
         for (let i = 0; i < items.length; i++) {
-            const { actor } = items[i];
+            const { actor, visual, isSeparator } = items[i];
+            const target = visual ?? this._getHoverVisualActor(actor, isSeparator);
             const s = scales[i];
             const extraW = extraWidths[i];
             const shiftX = (cumBefore + 0.5 * extraW) - 0.5 * totalExtraW;
             cumBefore += extraW;
 
-            actor.set_pivot_point(0.5, 0.88);
-            actor.set_scale(s, s);
-            actor.translation_x = shiftX;
-            actor.translation_y = 0;
+            if (!target)
+                continue;
+
+            target.set_pivot_point(0.5, 0.88);
+            target.set_scale(s, s);
+            target.translation_x = shiftX;
+            target.translation_y = 0;
 
             // Keep hovered app tooltip centered and floating cleanly above the magnified peak
             const lbl = actor.label;
             if (lbl && lbl.visible && lbl.get_stage()) {
-                const [ix, iy] = actor.get_transformed_position();
-                const [iw] = actor.get_transformed_size();
+                const [ix, iy] = target.get_transformed_position();
+                const [iw] = target.get_transformed_size();
                 const lw = lbl.width;
                 const lh = lbl.height;
                 if (lw > 0 && lh > 0) {
@@ -1134,18 +1199,10 @@ export class DockEnhancer {
 
         this._setDockPickSuppressed(entry, false);
 
-        const resetActor = actor => {
-            if (!actor)
-                return;
-            actor.set_scale(1.0, 1.0);
-            actor.translation_x = 0;
-            actor.translation_y = 0;
-            actor.set_pivot_point(0.0, 0.0);
-        };
-
         for (const child of dash._box?.get_children?.() ?? [])
-            resetActor(child);
-        resetActor(dash._showAppsIcon);
+            this._resetVisualTransform(child, child === dash._separator);
+        if (dash._showAppsIcon)
+            this._resetVisualTransform(dash._showAppsIcon, false);
 
         if (entry.lastExtraW !== 0 || (entry.widthConstraint && entry.widthConstraint.offset !== 0)) {
             entry.lastExtraW = 0;

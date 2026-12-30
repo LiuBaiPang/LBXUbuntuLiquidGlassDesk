@@ -102,7 +102,7 @@ export default class AGlassDeskExtension extends Extension {
         this._windowAnimations.enable();
         this._imeFixer.enable();
 
-        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass v1.3.1 active)');
+        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass v1.3.2 active)');
         runDebugShots().catch(e => console.error(`AGlassDesk-debug: ${e}`));
     }
 

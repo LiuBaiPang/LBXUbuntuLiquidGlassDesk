@@ -157,6 +157,10 @@ run_step cp -a "${EXT_SRC_DIR}" "${USER_EXT_DIR}"
 run_step glib-compile-schemas "${USER_EXT_DIR}/schemas"
 
 if [[ "${DRY_RUN}" == "false" ]]; then
+  FIRST_LAUNCHER_INSTALL="false"
+  if [[ ! -f "${USER_APPS_DIR}/aglassdesk-settings.desktop" ]]; then
+    FIRST_LAUNCHER_INSTALL="true"
+  fi
   cat > "${USER_APPS_DIR}/aglassdesk-settings.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -170,8 +174,9 @@ Categories=Settings;DesktopSettings;GTK;GNOME;
 Keywords=设置;透明度;光效;液态玻璃;壁纸;动画;macOS;Liquid;Glass;
 StartupNotify=true
 EOF
-  # Pin Settings launcher to Dock favorite-apps next to org.gnome.Settings.desktop
-  python3 - <<'PY' || true
+  # Pin Settings launcher to Dock favorite-apps ONLY on initial install (respect user unpinning!)
+  if [[ "${FIRST_LAUNCHER_INSTALL}" == "true" ]]; then
+    python3 - <<'PY' || true
 import ast, subprocess
 raw = subprocess.check_output(['gsettings', 'get', 'org.gnome.shell', 'favorite-apps'], text=True).strip()
 if raw.startswith('@as '):
@@ -187,6 +192,7 @@ if app not in lst:
     formatted = '[' + ', '.join(f"'{x}'" for x in lst) + ']'
     subprocess.check_call(['gsettings', 'set', 'org.gnome.shell', 'favorite-apps', formatted])
 PY
+  fi
 fi
 
 # 6. Apply layout preferences: right-side window buttons + permanent bottom floating Dock

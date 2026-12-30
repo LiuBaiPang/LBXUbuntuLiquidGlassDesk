@@ -1,8 +1,8 @@
-# AGlassDesk v1.3.1：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
+# AGlassDesk v1.3.2：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
 
 ## 一、全桌面与应用窗口组件覆盖清单
 
-针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.1` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
+针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.2` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
 
 | 区域 / 功能 | 实现模块 | 关键视觉与交互特征 |
 | :--- | :--- | :--- |
@@ -13,13 +13,14 @@
 | **微信（WeChat）Wayland 输入法光标定位** | `lib/imePositionFixer.js` | 自动还原原生 Wayland Qt `QIBusPlatformInputContext` 的分数缩放（`1.75x / 2x`）与窗口局部坐标至全局逻辑坐标，候选词框精准跟随微信聊天输入框光标 |
 | **设置左侧 / 文件左侧 / 终端顶栏液态玻璃** | `lib/windowGlassManager.js` + `lib/gtkGlassSync.js` | Z 轴下层背景离屏捕获 + 多遍连续高斯磨砂 + 外缘圆弧透镜折射 + 127° 石英光泽；右侧正文/代码区保持清晰高对比度 |
 | **Apple 4K 壁纸库 · 五合一小组件 · 神奇灯动画** | `prefs.js` + `lib/desktopWidgets.js` + `lib/windowAnimations.js` | 内置 14 张 4K 官方壁纸、左上角双列 Bento 硬件遥测小组件墙、逐像素 GLSL 神奇灯（Genie）开合/最小化动画 |
-| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.1_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
+| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.2_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
 
 ---
 
-## 二、v1.3.1 与 v1.3.0 核心技术突破
+## 二、v1.3.2 / v1.3.1 与 v1.3.0 核心技术突破
 
-1. **Dock 恒定底座高度锁定、零窗口点击死区与最右侧应用网格图标对齐（`v1.3.1` · `lib/dockEnhancer.js`）**
+1. **Dock 恒定底座高度锁定、零幽灵空白格、零窗口点击死区与最右侧应用网格对齐（`v1.3.2` · `lib/dockEnhancer.js`）**
+   - **彻底杜绝图标移除/拖拽时的幽灵透明空白格（`v1.3.2`）**：上游 GNOME Shell 的 `DashItemContainer` 通过自身的 `scale_x / scale_y / opacity` 执行 `show(animate)` 与 `animateOutAndDestroy()`，且仅当 `scale-x` 过渡以 `isFinished === true` 自然结束时才触发 `onComplete: () => this.destroy()`。若直接对 `DashItemContainer` 调用 `set_scale(1, 1)` 会中断 `scale-x` 过渡（`isFinished = false`），导致被移除或移动的图标透明度降至 `0` 却永不销毁，留下空白占位格。`v1.3.2` 将山峰悬停缩放与水平退让完全下沉至内部按钮 `item.child`（`St.Button`），永不触碰外层 `DashItemContainer` 的原生生命周期过渡。
    - **恒定高度零页面跳动**：Clutter-14 的 `BoxLayout` 默认将子项首选高度乘以 `child.scale_y`，导致鼠标横扫放大图标时 Dock 高度与 `workArea` 呈正弦波跳变。现通过解绑 `St.Viewport` 裁剪轴（`hadjustment = null, vadjustment = null`）替代旧版 `128px` 顶部隐形垫高，并在静息态测量后显式锁定 `_box / _scrollView / _dashContainer / dash` 固定高度，使悬停前后 Dock 高度与工作区高度恒定 `Δ === 0px`。
    - **消除屏幕底部软件点击/输入死区**：彻底删除旧版伸入工作区上方 `128px` 与左右 `190px` 的 `St.ScrollView` 透明遮挡层，将悬停触发顶边严格限制在静止 Dock 胶囊上沿 `bgY`，并在光标上移离开 Dock 回弹期间临时关闭突出图标的 `reactive` 拾取，使最大化或移至屏幕底部的软件底部按钮与输入框第一时间 `100%` 响应点击与输入。
    - **修复最右侧应用网格图标重叠与高低错位**：恢复 `#dashtodockDashContainer` 原生 `St.BoxLayout` 消除 `20px` 二次内边距内缩重叠，并对全部应用槽位与 `DockShowAppsIcon` 同步施加完全一致的上下对称内边距与外边距，实现像素级水平基线对齐。
@@ -32,6 +33,6 @@
 
 ## 三、版本号与发版约定
 
-- **当前版本**：`1.3.1`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.1"` / `version: 131`）
+- **当前版本**：`1.3.2`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.2"` / `version: 132`）
 - **递增规则**：小改动末尾 `+1`（`1.3.x`），功能改动中间 `+1`（`1.x.0`），开头主版本号仅在作者明确指示时才 `+1`。
-- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.1_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.1/`）。
+- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.2_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.2/`）。

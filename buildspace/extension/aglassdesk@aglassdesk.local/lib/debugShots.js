@@ -428,9 +428,32 @@ export async function runDebugShots() {
         await sleep(650);
         await shot(dir, '14-dock-crowded-autoshrink');
 
-        // Restore default 48px & original favorites
+        // Restore default 48px & original favorites — AND stress-test v1.3.2 mid-animation
+        // hover/resize interruption so `animateOutAndDestroy()` NEVER leaves zombie `opacity=0` blank gaps!
         enhancer._settings.set_int('dock-base-size', 48);
-        for (const id of installedApps.slice(0, 22)) {
+        for (const id of installedApps.slice(10, 22)) {
+            if (!origFavIds.includes(id) && favs.isFavorite(id))
+                favs.removeFavorite(id);
+        }
+        // Trigger hover + unhover + size sync right at 40ms into the 200ms animateOutAndDestroy transition!
+        await sleep(40);
+        enhancer.simulateHoverOnIndex(0.5);
+        enhancer._applyDockSize(dockEntry);
+        enhancer.clearSimulatedHover();
+        await sleep(450);
+
+        if (dockEntry?.dash?._box) {
+            const zombies = dockEntry.dash._box.get_children().filter(c =>
+                c !== dockEntry.dash._separator && (c.animatingOut || c.opacity === 0)
+            );
+            if (zombies.length > 0) {
+                console.error(`AGlassDesk-assert: ${zombies.length} zombie opacity=0 Dock slot(s) survived animateOutAndDestroy!`);
+            } else {
+                console.log('AGlassDesk-debug: Zero zombie Dock slots after mid-animation unpin/hover stress test!');
+            }
+        }
+
+        for (const id of installedApps.slice(0, 10)) {
             if (!origFavIds.includes(id) && favs.isFavorite(id))
                 favs.removeFavorite(id);
         }
