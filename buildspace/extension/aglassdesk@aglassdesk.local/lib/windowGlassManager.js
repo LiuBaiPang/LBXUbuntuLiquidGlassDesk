@@ -1,6 +1,7 @@
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
+import { syncWindowClonePool } from './backdropClone.js';
 import { GlassSurface } from './glassSurface.js';
 
 // Known full-frame 100%-opaque non-GTK rendering engines skipped in 'smart' mode
@@ -75,13 +76,20 @@ export class WindowGlassManager {
         const display = global.display;
         if (display) {
             this._displaySignals.push(
-                display.connect('window-created', (_d, metaWin) => this._onWindowCreated(metaWin)),
-                display.connect('restacked', () => this._repaintAllVisible()),
+                display.connect('window-created', (_d, metaWin) => {
+                    syncWindowClonePool();
+                    this._onWindowCreated(metaWin);
+                }),
+                display.connect('restacked', () => {
+                    syncWindowClonePool();
+                    this._repaintAllVisible();
+                }),
                 display.connect('notify::focus-window', () => this._repaintAllVisible()),
                 display.connect('closing', () => this.disable())
             );
         }
 
+        syncWindowClonePool();
         for (const winActor of global.get_window_actors()) {
             if (winActor.meta_window)
                 this._onWindowCreated(winActor.meta_window);

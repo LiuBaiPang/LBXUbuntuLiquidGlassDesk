@@ -287,6 +287,44 @@ export async function runDebugShots() {
             targetMaxWin.unmaximize(Meta.MaximizeFlags.BOTH);
             await sleep(350);
 
+            // v1.3.3 Regression Check: Fullscreen/Maximized App -> Overview -> Click Other App -> Desktop Idle Stability!
+            // Verify zero continuous relayout/workarea/paint oscillation and complete unmapping of Overview blur backdrop.
+            if (bgWin && settingsWin) {
+                bgWin.maximize(Meta.MaximizeFlags.BOTH);
+                bgWin.activate(global.get_current_time());
+                await sleep(300);
+                Main.overview.show();
+                await sleep(450);
+                settingsWin.activate(global.get_current_time());
+                Main.overview.hide();
+                await sleep(550);
+
+                let idleRelayouts = 0;
+                const waId = global.display.connect('workareas-changed', () => {
+                    idleRelayouts++;
+                });
+                const rsId = global.display.connect('restacked', () => {
+                    idleRelayouts++;
+                });
+                await sleep(500);
+                global.display.disconnect(waId);
+                global.display.disconnect(rsId);
+
+                if (idleRelayouts > 0)
+                    console.error(`AGlassDesk-assert: continuous oscillation detected after Overview app switch (${idleRelayouts} events)`);
+                else
+                    console.log('AGlassDesk-debug: Zero oscillation after Maximized -> Overview -> Other App switch!');
+
+                const launchpadBg = Main.layoutManager?.overviewGroup?.get_children?.()
+                    ?.find(c => c.name === 'aglassdesk-launchpad-backdrop');
+                if (launchpadBg && launchpadBg.visible)
+                    console.error('AGlassDesk-assert: Overview blur backdrop remained visible after Overview exit!');
+
+                bgWin.unmaximize(Meta.MaximizeFlags.BOTH);
+                bgWin.move_resize_frame(false, 420, 36, 1080, 760);
+                await sleep(200);
+            }
+
             // Also move floating window into bottom-left corner (y overlapping bottom Dock strip to the left of Dock capsule)
             if (dockEntry?.dash?._background) {
                 const [bgX, bgY] = dockEntry.dash._background.get_transformed_position();

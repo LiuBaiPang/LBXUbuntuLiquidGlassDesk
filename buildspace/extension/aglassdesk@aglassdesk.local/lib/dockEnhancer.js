@@ -93,6 +93,7 @@ export class DockEnhancer {
         this._globalSignals = [];
         this._backdropCheckId = 0;
         this._sizeSyncId = 0;
+        this._scaleFactorId = 0;
     }
 
     enable() {
@@ -105,6 +106,13 @@ export class DockEnhancer {
         this.syncDocks();
         this._initBackdropSystem();
         this._syncPointerListener();
+
+        const themeCtx = global.stage ? St.ThemeContext.get_for_stage(global.stage) : null;
+        if (themeCtx && !this._scaleFactorId) {
+            this._scaleFactorId = themeCtx.connect('notify::scale-factor', () => {
+                this._scheduleDockSizeSync();
+            });
+        }
     }
 
     disable() {
@@ -117,6 +125,15 @@ export class DockEnhancer {
         this._simulatedHover = false;
         this._stopTick();
         this._disconnectPointerListener();
+
+        if (this._scaleFactorId && global.stage) {
+            try {
+                St.ThemeContext.get_for_stage(global.stage)?.disconnect(this._scaleFactorId);
+            } catch {
+                // Ignore
+            }
+            this._scaleFactorId = 0;
+        }
 
         if (this._sizeSyncId) {
             GLib.source_remove(this._sizeSyncId);
@@ -535,10 +552,12 @@ export class DockEnhancer {
             this._sizeSyncId = 0;
             if (!this._enabled)
                 return GLib.SOURCE_REMOVE;
-            // Defer Dock size/strut recalculations if Overview is mid-transition so we never
-            // trigger a `workareas-changed` jump right as Overview returns to the desktop!
-            if (Main.overview?.animationInProgress) {
-                this._sizeSyncId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+            // Defer Dock size/strut recalculations during startup or while Overview is visible/transitioning
+            // so we never measure un-mapped/overview-styled icons or trigger a `workareas-changed` jump!
+            if (Main.layoutManager?._startingUp ||
+                Main.overview?.visible ||
+                Main.overview?.animationInProgress) {
+                this._sizeSyncId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 140, () => {
                     this._sizeSyncId = 0;
                     if (this._enabled)
                         this._scheduleDockSizeSync();
@@ -624,19 +643,20 @@ export class DockEnhancer {
         }
 
         // Proportional capsule & symmetric tile paddings:
-        // Note `.dash-background` has `margin-bottom: 4px` in ubuntu-dock CSS, so `tileBottomPad = tileTopPad + 4`
-        // centers every icon inside the glass capsule AND reserves exact space for running-app dots!
+        // Zero `.dash-background` margin-bottom (`margin: 0px; padding: 0px;`) so `dash._background`
+        // and `dash._dashContainer` share the EXACT same `[0, rowH]` vertical box across all themes
+        // (including MacTahoe-Dark which otherwise sets `margin-bottom: 9px` and squishes the capsule!).
         const bgPadH = Math.max(6, Math.round((4.0 + effectiveSize * 0.125) * (0.76 + 0.24 * compress)));
         const iconPad = Math.max(2, Math.round((1.4 + effectiveSize * 0.055) * (0.70 + 0.30 * compress)));
-        const tileTopPad = Math.max(4, Math.round((2.6 + effectiveSize * 0.082) * (0.75 + 0.25 * compress)));
-        const tileBottomPad = tileTopPad + 4;
+        const tileTopPad = Math.max(5, Math.round((3.4 + effectiveSize * 0.088) * (0.75 + 0.25 * compress)));
+        const tileBottomPad = tileTopPad + 2;
         const itemMarginH = compress < 0.84 ? 1 : 2;
         const tileMarginH = compress < 0.88 ? 0.5 : 1.5;
         const iconRadius = Math.max(8, Math.round(effectiveSize * 0.28));
 
         entry.bgPadH = bgPadH;
         if (dash._dashContainer)
-            dash._dashContainer.style = `padding: 0 ${bgPadH}px;`;
+            dash._dashContainer.style = `padding: 0 ${bgPadH}px; margin: 0px;`;
         if (dash._boxContainer)
             dash._boxContainer.style = 'padding: 0px; margin: 0px;';
         if (dash._box)
@@ -657,8 +677,10 @@ export class DockEnhancer {
             btn.clip_to_allocation = false;
             btn.style = `margin: 0 ${tileMarginH}px; padding: ${tileTopPad}px 2px ${tileBottomPad}px 2px;`;
             const ovIcon = item.icon ?? btn.icon ?? btn.child;
-            if (ovIcon && ovIcon.has_style_class_name?.('overview-icon'))
+            if (ovIcon && ovIcon.has_style_class_name?.('overview-icon')) {
+                ovIcon.y_align = Clutter.ActorAlign.CENTER;
                 ovIcon.style = `padding: ${iconPad}px; border-radius: ${iconRadius}px;`;
+            }
             btn.ensure_style?.();
             ovIcon?.ensure_style?.();
             item.ensure_style?.();
@@ -705,7 +727,14 @@ export class DockEnhancer {
             act?.ensure_style?.();
 
         if (dash.get_stage()) {
-            let maxBtnH = 0;
+            const scaleFactor = Math.max(
+                1,
+                St.ThemeContext.get_for_stage(global.stage)?.scale_factor ?? 1
+            );
+            const minExpectedRowH = Math.round(
+                (effectiveSize + 2 * iconPad + tileTopPad + tileBottomPad) * scaleFactor
+            );
+            let maxBtnH = minExpectedRowH;
             for (const item of appItems) {
                 if (item.child) {
                     const [, bh] = item.child.get_preferred_height(-1);
@@ -731,11 +760,10 @@ export class DockEnhancer {
                     dash._scrollView.set_height(rowH);
                 if (dash._dashContainer)
                     dash._dashContainer.set_height(rowH);
-                const [, natDashH] = dash.get_preferred_height(-1);
-                const outerH = Math.round(Math.max(rowH, natDashH));
-                dash.set_height(outerH);
+                dash._background?.set_height(rowH);
+                dash.set_height(rowH);
                 entry.lockedRowH = rowH;
-                entry.lockedDashH = outerH;
+                entry.lockedDashH = rowH;
             }
         } else {
             this._scheduleDockSizeSync();
@@ -746,7 +774,9 @@ export class DockEnhancer {
 
         // Adapt Dock Liquid Glass corner radius so short compressed Docks stay a true capsule
         const userDockRadius = this._settings.get_double('dock-corner-radius');
-        const estCapsuleHeight = (entry.lockedDashH > 0 ? entry.lockedDashH - 4 : effectiveSize + 2 * iconPad + tileTopPad + tileBottomPad);
+        const estCapsuleHeight = entry.lockedDashH > 0
+            ? entry.lockedDashH
+            : (effectiveSize + 2 * iconPad + tileTopPad + tileBottomPad);
         const safeRadius = Math.min(userDockRadius, Math.max(12, Math.round(estCapsuleHeight * 0.46)));
         const surface = this._getDockSurfaceFn?.(dash._background);
         if (surface) {
@@ -775,9 +805,9 @@ export class DockEnhancer {
         if (!entry.widthConstraint && entry.lastExtraW > 0) {
             const dcW = entry.dash._dashContainer?.width ?? 0;
             const minW = Math.max(0, Math.round(dcW + entry.lastExtraW));
-            bg.style = `padding: 0px; min-width: ${minW}px;`;
+            bg.style = `margin: 0px; padding: 0px; min-width: ${minW}px;`;
         } else {
-            bg.style = 'padding: 0px;';
+            bg.style = 'margin: 0px; padding: 0px;';
         }
     }
 
@@ -983,8 +1013,9 @@ export class DockEnhancer {
 
         const firstItem = items[0];
         const lastItem = items[items.length - 1];
-        const rowLeft = Math.min(bgX, firstItem.restCenterX - firstItem.baseW * 0.55);
-        const rowRight = Math.max(bgX + bgW, lastItem.restCenterX + lastItem.baseW * 0.55);
+        const padH = entry.bgPadH || 10;
+        const rowLeft = firstItem.restCenterX - firstItem.baseW * 0.55 - padH;
+        const rowRight = lastItem.restCenterX + lastItem.baseW * 0.55 + padH;
 
         // Strictly bound the vertical trigger top to `bgY` (the fixed top rim of the resting Dock
         // capsule) with only a 3px anti-jitter feather — NEVER expand upward into `workArea`!
@@ -1370,9 +1401,12 @@ export class DockEnhancer {
     _syncBackdropStackOrder() {
         if (!this._backdropGroup || !global.window_group)
             return;
+        if (Main.overview?.visible || Main.overview?.animationInProgress)
+            return;
 
         // Place strictly above wallpaper (_backgroundGroup), desktop widgets, and DING desktop
-        // icons window, yet strictly BELOW all normal application Meta.WindowActors!
+        // icons window (which on Wayland uses Meta.WindowType.NORMAL with '@!' title), yet
+        // strictly BELOW all normal application Meta.WindowActors!
         let anchorAbove = Main.layoutManager?._backgroundGroup ?? null;
         for (const child of global.window_group.get_children()) {
             if (child === this._backdropGroup)
@@ -1383,17 +1417,21 @@ export class DockEnhancer {
                 continue;
             }
             const mw = child.meta_window;
-            if (mw && isDingOrDesktopWindow(mw) &&
-                mw.get_window_type?.() === Meta.WindowType.DESKTOP) {
+            if (mw && isDingOrDesktopWindow(mw)) {
                 anchorAbove = child;
                 continue;
             }
-            // Stop before the lowest normal window (or its WindowGlass underlay)
+            // Stop before the lowest normal window
             break;
         }
 
-        if (anchorAbove && anchorAbove.get_parent() === global.window_group)
+        // Only restack if our immediate lower sibling actually changed (avoids queueing spurious
+        // global.window_group relayouts/redraws on every focus or Overview restack!)
+        if (anchorAbove &&
+            anchorAbove.get_parent() === global.window_group &&
+            this._backdropGroup.get_previous_sibling() !== anchorAbove) {
             global.window_group.set_child_above_sibling(this._backdropGroup, anchorAbove);
+        }
     }
 
     _trackWindow(win) {

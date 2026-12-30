@@ -86,6 +86,7 @@ export class SurfaceManager {
         this._overviewMonitorsId = 0;
         this._overviewStateAdj = null;
         this._overviewStateAdjId = 0;
+        this._overviewHiddenId = 0;
 
         this._widgets = new DesktopWidgetsManager(
             extensionDir,
@@ -597,10 +598,12 @@ export class SurfaceManager {
             return;
 
         if (!this._overviewBgGroup) {
+            const initVisible = Boolean(Main.overview?.visible);
             this._overviewBgGroup = new Clutter.Actor({
                 name: 'aglassdesk-launchpad-backdrop',
                 reactive: false,
-                opacity: Main.overview?.visible ? 255 : 0,
+                visible: initVisible,
+                opacity: initVisible ? 255 : 0,
             });
             target.insert_child_at_index(this._overviewBgGroup, 0);
             this._overviewMonitorsId = Main.layoutManager.connect('monitors-changed', () => {
@@ -608,8 +611,8 @@ export class SurfaceManager {
             });
 
             // Smoothly fade Launchpad blurred backdrop in/out along Overview stateAdjustment
-            // (0.0 = normal desktop .. 1.0 = window picker .. 2.0 = app grid) so exiting
-            // Multitasking Overview glides back to the desktop with zero last-frame pop/shake!
+            // and completely unmap (`visible = false`) at 0 so Shell.BlurEffect pays zero GPU
+            // cost and causes zero compositor contention once back on the desktop!
             const stateAdj = Main.overview?._overview?.controls?._stateAdjustment ?? null;
             if (stateAdj) {
                 this._overviewStateAdj = stateAdj;
@@ -617,10 +620,21 @@ export class SurfaceManager {
                     if (!this._overviewBgGroup)
                         return;
                     const t = Math.max(0.0, Math.min(1.0, stateAdj.value ?? 0.0));
-                    this._overviewBgGroup.opacity = Math.round(t * 255);
+                    const alpha = t < 0.004 ? 0 : Math.round(t * 255);
+                    this._overviewBgGroup.opacity = alpha;
+                    this._overviewBgGroup.visible = alpha > 0;
                 };
                 this._overviewStateAdjId = stateAdj.connect('notify::value', syncOpacity);
                 syncOpacity();
+            }
+
+            if (Main.overview && !this._overviewHiddenId) {
+                this._overviewHiddenId = Main.overview.connect('hidden', () => {
+                    if (this._overviewBgGroup) {
+                        this._overviewBgGroup.opacity = 0;
+                        this._overviewBgGroup.visible = false;
+                    }
+                });
             }
         }
 
@@ -698,6 +712,15 @@ export class SurfaceManager {
     }
 
     _removeOverviewEffect() {
+        if (this._overviewHiddenId && Main.overview) {
+            try {
+                Main.overview.disconnect(this._overviewHiddenId);
+            } catch {
+                // Ignore
+            }
+        }
+        this._overviewHiddenId = 0;
+
         if (this._overviewStateAdj && this._overviewStateAdjId) {
             try {
                 this._overviewStateAdj.disconnect(this._overviewStateAdjId);

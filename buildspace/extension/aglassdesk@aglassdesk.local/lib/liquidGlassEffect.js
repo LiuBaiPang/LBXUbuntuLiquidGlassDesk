@@ -316,9 +316,10 @@ export const LiquidGlassEffect = GObject.registerClass({
             return;
         }
 
-        // Skip offscreen window-underlay FBO work while inside Overview (window_group is hidden;
-        // avoids 120Hz dual-monitor GPU contention during Overview exit transitions!)
-        if (this._hostWindowActor && Main.overview?.visible) {
+        // Skip offscreen window-underlay FBO work while inside or transitioning Overview
+        // (window_group is hidden/animating; avoids 120Hz GPU contention during Overview exit!)
+        if (this._hostWindowActor &&
+            (Main.overview?.visible || Main.overview?.animationInProgress)) {
             paintContent();
             return;
         }

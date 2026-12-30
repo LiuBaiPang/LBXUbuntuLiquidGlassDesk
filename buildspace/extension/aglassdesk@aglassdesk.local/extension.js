@@ -1,3 +1,4 @@
+import Meta from 'gi://Meta';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import { runDebugShots } from './lib/debugShots.js';
@@ -48,6 +49,13 @@ export default class AGlassDeskExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._extensionDir = this.path;
+        this._unredirectInhibited = false;
+
+        // Keep Mutter 46 in unified Cogl compositing mode while Liquid Glass is active.
+        // Prevents Intel `xe` / fractional-scaling (`scale-monitor-framebuffer`) direct-scanout &
+        // fullscreen-unredirect oscillation (continuous screen shaking after switching away from
+        // a fullscreen/maximized app via Multitasking Overview until re-focusing that app).
+        this._syncUnredirectInhibit();
 
         this._themeManager = new ThemeManager(
             this._extensionDir,
@@ -79,6 +87,9 @@ export default class AGlassDeskExtension extends Extension {
         this._imeFixer = new ImePositionFixer();
 
         this._settingsChangedId = this._settings.connect('changed', (_settings, key) => {
+            if (key === 'enabled')
+                this._syncUnredirectInhibit();
+
             if (THEME_KEYS.has(key))
                 this._themeManager.apply();
 
@@ -102,8 +113,29 @@ export default class AGlassDeskExtension extends Extension {
         this._windowAnimations.enable();
         this._imeFixer.enable();
 
-        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass v1.3.2 active)');
+        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass v1.3.3 active)');
         runDebugShots().catch(e => console.error(`AGlassDesk-debug: ${e}`));
+    }
+
+    _syncUnredirectInhibit() {
+        if (!global.display)
+            return;
+        const wantInhibit = Boolean(this._settings?.get_boolean('enabled'));
+        if (wantInhibit && !this._unredirectInhibited) {
+            try {
+                Meta.disable_unredirect_for_display(global.display);
+                this._unredirectInhibited = true;
+            } catch {
+                // Ignore if unavailable
+            }
+        } else if (!wantInhibit && this._unredirectInhibited) {
+            try {
+                Meta.enable_unredirect_for_display(global.display);
+            } catch {
+                // Ignore
+            }
+            this._unredirectInhibited = false;
+        }
     }
 
     _syncGtkGlass() {
@@ -121,6 +153,15 @@ export default class AGlassDeskExtension extends Extension {
         if (this._settings && this._settingsChangedId) {
             this._settings.disconnect(this._settingsChangedId);
             this._settingsChangedId = 0;
+        }
+
+        if (this._unredirectInhibited && global.display) {
+            try {
+                Meta.enable_unredirect_for_display(global.display);
+            } catch {
+                // Ignore
+            }
+            this._unredirectInhibited = false;
         }
 
         this._imeFixer?.disable();

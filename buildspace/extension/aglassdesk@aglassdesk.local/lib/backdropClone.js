@@ -1,20 +1,17 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 /**
- * Uncullable offscreen clone pool for Liquid Glass backdrop capture.
+ * Uncullable offscreen clone pool for Liquid Glass backdrop capture (v1.3.3).
  *
- * 1. For GNOME Shell chrome (Panel, Dock, Control Center, Menus, Banners, Widgets):
- *    `_fullClone` clones `global.window_group` (wallpaper + all windows; `window_group` is at
- *    stage (0, 0) and pushes `ClutterTransformNode` for each child window automatically).
- * 2. For Application Window underlays (Settings sidebar, Files sidebar, Terminal header, Prefs):
- *    `collectWindowBackdropClones(hostWindowActor, region)` returns `{ actor, transform }` pairs
- *    for the wallpaper and all windows strictly BELOW `hostWindowActor` in Z-order.
- *    IMPORTANT (v1.3.0 fix): `Clutter.ActorNode(clone)` invokes `clutter_actor_continue_paint`,
- *    which does NOT apply `clone.x / clone.y`. Passing `winActor.get_transform()` for wrapping in
- *    `Clutter.TransformNode.new(transform)` ensures 1:1 subpixel stage alignment on single-monitor,
- *    multi-monitor, and fractional Wayland scaling!
+ * CRITICAL INVARIANT: `collectWindowBackdropClones()` runs inside `vfunc_paint_node()` during
+ * Clutter's Stage paint pass, so it MUST NEVER mutate the Stage scene graph (`add_child`,
+ * `set_size`, `set_position`) mid-paint — mutating actors inside `Main.uiGroup` during paint
+ * marks `relayout_pending` on the Stage and can trigger continuous 120Hz relayout/paint jitter!
+ * All clone creation and size synchronization happen strictly OUTSIDE paint via
+ * `syncWindowClonePool()` / idle callbacks.
  */
 const SilentClone = GObject.registerClass(
 class AGlassDeskSilentClone extends Clutter.Clone {});
@@ -22,15 +19,18 @@ class AGlassDeskSilentClone extends Clutter.Clone {});
 let _poolContainer = null;
 let _fullClone = null;
 let _wallpaperClone = null;
-let _windowClones = new Map(); // Meta.WindowActor -> { clone, destroyId }
+let _windowClones = new Map(); // Meta.WindowActor -> { clone, sizeId, destroyId }
 let _sizeIds = [];
+let _deferredSyncId = 0;
 let _users = 0;
 
 function _syncStageSize() {
     const w = global.stage.width;
     const h = global.stage.height;
-    _fullClone?.set_size(w, h);
-    _wallpaperClone?.set_size(w, h);
+    if (_fullClone && (_fullClone.width !== w || _fullClone.height !== h))
+        _fullClone.set_size(w, h);
+    if (_wallpaperClone && (_wallpaperClone.width !== w || _wallpaperClone.height !== h))
+        _wallpaperClone.set_size(w, h);
 }
 
 function _ensurePool() {
@@ -69,9 +69,16 @@ function _ensurePool() {
         global.stage.connect('notify::width', _syncStageSize),
         global.stage.connect('notify::height', _syncStageSize),
     ];
+
+    syncWindowClonePool();
 }
 
-function _getOrCreateWindowClone(winActor) {
+function _ensureWindowCloneOutsidePaint(winActor) {
+    if (!_poolContainer || !winActor)
+        return null;
+    if (typeof winActor.is_destroyed === 'function' && winActor.is_destroyed())
+        return null;
+
     let entry = _windowClones.get(winActor);
     if (!entry) {
         const clone = new SilentClone({
@@ -79,24 +86,63 @@ function _getOrCreateWindowClone(winActor) {
             reactive: false,
             x: 0,
             y: 0,
+            width: Math.max(1, winActor.width),
+            height: Math.max(1, winActor.height),
         });
         _poolContainer.add_child(clone);
+
+        const sizeId = winActor.connect('notify::size', () => {
+            if (!clone || (typeof winActor.is_destroyed === 'function' && winActor.is_destroyed()))
+                return;
+            const nw = Math.max(1, winActor.width);
+            const nh = Math.max(1, winActor.height);
+            if (clone.width !== nw || clone.height !== nh)
+                clone.set_size(nw, nh);
+        });
+
         const destroyId = winActor.connect('destroy', () => {
+            const dead = _windowClones.get(winActor);
             _windowClones.delete(winActor);
+            if (dead?.sizeId) {
+                try {
+                    winActor.disconnect(dead.sizeId);
+                } catch {
+                    // Ignore
+                }
+            }
             try {
                 clone.destroy();
             } catch {
                 // Already disposed
             }
         });
-        entry = { clone, destroyId };
+        entry = { clone, sizeId, destroyId };
         _windowClones.set(winActor, entry);
+    } else {
+        const nw = Math.max(1, winActor.width);
+        const nh = Math.max(1, winActor.height);
+        if (entry.clone.width !== nw || entry.clone.height !== nh)
+            entry.clone.set_size(nw, nh);
     }
-    // Keep clone at local (0, 0) matching source dimensions; world placement is applied
-    // explicitly via Clutter.TransformNode.new(winActor.get_transform()) during capture!
-    entry.clone.set_position(0, 0);
-    entry.clone.set_size(winActor.width, winActor.height);
     return entry.clone;
+}
+
+export function syncWindowClonePool() {
+    if (!_poolContainer)
+        return;
+    for (const winActor of global.get_window_actors?.() ?? [])
+        _ensureWindowCloneOutsidePaint(winActor);
+}
+
+function _scheduleDeferredCloneSync() {
+    if (_deferredSyncId || !_poolContainer)
+        return;
+    _deferredSyncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        _deferredSyncId = 0;
+        syncWindowClonePool();
+        global.stage?.queue_redraw?.();
+        return GLib.SOURCE_REMOVE;
+    });
 }
 
 export function acquireBackdropClone() {
@@ -106,15 +152,19 @@ export function acquireBackdropClone() {
 }
 
 /**
- * Collect uncullable `{ actor, transform }` capture nodes for everything visually behind
- * `hostWindowActor` within `region = { x1, y1, x2, y2 }` in bottom-to-top Z-order.
+ * Pure read-only PaintNode collector for everything visually behind `hostWindowActor`
+ * within `region = { x1, y1, x2, y2 }` in bottom-to-top Z-order.
+ * NEVER mutates Clutter actors during `vfunc_paint_node`!
  */
 export function collectWindowBackdropClones(hostWindowActor, region) {
-    _ensurePool();
+    if (!_poolContainer)
+        return [];
+
     const sources = [];
     if (_wallpaperClone)
         sources.push({ actor: _wallpaperClone, transform: null });
 
+    let needsDeferredSync = false;
     const children = global.window_group?.get_children() ?? [];
     for (const child of children) {
         if (child === hostWindowActor)
@@ -140,11 +190,23 @@ export function collectWindowBackdropClones(hostWindowActor, region) {
         if (metaWin && metaWin.is_hidden?.())
             continue;
 
+        // Only capture real Meta.WindowActors (or existing synced clones); skip non-window backdrops
+        const entry = _windowClones.get(child);
+        if (!entry) {
+            if (metaWin)
+                needsDeferredSync = true;
+            continue;
+        }
+
         sources.push({
-            actor: _getOrCreateWindowClone(child),
+            actor: entry.clone,
             transform: child.get_transform(),
         });
     }
+
+    if (needsDeferredSync)
+        _scheduleDeferredCloneSync();
+
     return sources;
 }
 
@@ -153,15 +215,24 @@ export function releaseBackdropClone() {
     if (_users > 0 || !_poolContainer)
         return;
 
+    if (_deferredSyncId) {
+        GLib.source_remove(_deferredSyncId);
+        _deferredSyncId = 0;
+    }
+
     for (const id of _sizeIds)
         global.stage.disconnect(id);
     _sizeIds = [];
 
-    for (const [winActor, { clone, destroyId }] of _windowClones.entries()) {
-        try {
-            winActor.disconnect(destroyId);
-        } catch {
-            // Ignore
+    for (const [winActor, { clone, sizeId, destroyId }] of _windowClones.entries()) {
+        for (const id of [sizeId, destroyId]) {
+            if (!id)
+                continue;
+            try {
+                winActor.disconnect(id);
+            } catch {
+                // Ignore
+            }
         }
         try {
             clone.destroy();
