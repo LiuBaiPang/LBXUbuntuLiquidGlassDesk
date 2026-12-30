@@ -1,35 +1,37 @@
-# AGlassDesk v1.3.0：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
+# AGlassDesk v1.3.1：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
 
 ## 一、全桌面与应用窗口组件覆盖清单
 
-针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.0` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
+针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.1` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
 
 | 区域 / 功能 | 实现模块 | 关键视觉与交互特征 |
 | :--- | :--- | :--- |
+| **定高底座山峰 Dock + 零点击死区 + 右侧应用网格对齐** | `lib/dockEnhancer.js` | 悬停放大成山峰时 **Dock 玻璃底座与工作区高度恒定不变（`Δheight === 0px`，全屏页面零上下跳动）**；彻底移除上方与两侧隐形内边距遮挡，软件移至屏幕下半区或最大化时底部按钮/输入框 `100%` 可点可输；最右侧应用网格图标间距与水平基线 `1:1` 对齐 |
 | **零蓝偏自由玻璃底色调色盘** | `prefs.js` + `lib/constants.js` + `lib/gtkGlassSync.js` | 默认采用苹果原生曜石中性灰（`#161618`）；内置 GTK4 自由取色器与 6 款精选色板，实时联动全桌面 GLSL 玻璃、GTK 侧栏、终端顶栏与输入法候选框 |
-| **上下层窗口 `1:1` 对齐与无色块高斯折射** | `lib/backdropClone.js` + `lib/liquidGlassEffect.js` + `shaders/liquid-glass.glsl` | `Clutter.TransformNode` 注入下层窗口精确世界矩阵（零左偏错位）；全程 `0.5x` 锁死 `step ≤ 1.02` 多遍连续高斯 + 12 点黄金角柔化 + 有界弧面折射（彻底消除高对比阶梯纯色光斑） |
+| **上下层窗口 `1:1` 对齐与无色块高斯折射** | `lib/backdropClone.js` + `lib/liquidGlassEffect.js` + `shaders/liquid-glass.glsl` | `Clutter.TransformNode` 注入下层窗口精确世界矩阵（零左偏错位）；双金字塔锁死 `step ≤ 1.0` 多遍连续高斯 + 12 点黄金角柔化 + 有界弧面折射（彻底消除高对比阶梯纯色光斑） |
 | **Overview 退出 1:1 零抖动落位** | `styles/aglass-*.css` + `lib/surfaceManager.js` + `lib/dockEnhancer.js` | 归零 `.overview-controls` 底部 `32px` 高度偏差，概览模糊背景绑定 `stateAdjustment` 同步平滑淡出，动画期间冻结 Dock 重排，消除双屏 `120Hz` 退出多任务末尾抖动 |
 | **微信（WeChat）Wayland 输入法光标定位** | `lib/imePositionFixer.js` | 自动还原原生 Wayland Qt `QIBusPlatformInputContext` 的分数缩放（`1.75x / 2x`）与窗口局部坐标至全局逻辑坐标，候选词框精准跟随微信聊天输入框光标 |
-| **macOS Dock 山峰波浪 + 放大深色渐变 + 智能降高** | `lib/dockEnhancer.js` | 底部锚点升余弦山峰悬停放大、最大化窗口底部中性曜石深色垂直渐变、`28px–84px` 无级调高与多软件自动缩窄降高 |
 | **设置左侧 / 文件左侧 / 终端顶栏液态玻璃** | `lib/windowGlassManager.js` + `lib/gtkGlassSync.js` | Z 轴下层背景离屏捕获 + 多遍连续高斯磨砂 + 外缘圆弧透镜折射 + 127° 石英光泽；右侧正文/代码区保持清晰高对比度 |
 | **Apple 4K 壁纸库 · 五合一小组件 · 神奇灯动画** | `prefs.js` + `lib/desktopWidgets.js` + `lib/windowAnimations.js` | 内置 14 张 4K 官方壁纸、左上角双列 Bento 硬件遥测小组件墙、逐像素 GLSL 神奇灯（Genie）开合/最小化动画 |
-| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.0_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
+| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.1_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
 
 ---
 
-## 二、v1.3.0 核心技术突破
+## 二、v1.3.1 与 v1.3.0 核心技术突破
 
-1. **修复 Clutter-14 `ActorNode` 局部绘制导致的下层窗口左上方偏移（`lib/backdropClone.js` + `lib/liquidGlassEffect.js`）**
-   - 在 Mutter / Clutter-14 PaintNode 管线中，`new Clutter.ActorNode(clone, 255)` 直接执行 `clutter_actor_continue_paint`，不会自动压入 `clone` 自身的 `(x, y)` 变换节点，导致非 `(0,0)` 起点的下层窗口在离屏捕获中整体左移 `winActor.x`、上移 `winActor.y`。现将克隆固定于局部原点并使用 `Clutter.TransformNode.new(winActor.get_transform())` 包裹，每帧重置离屏 FBO `modelview_matrix`，实现亚像素级 `1:1` 重合。
-2. **消除跨纹素跳采梳状滤波阶梯光斑与弧面边缘无限斜率拉伸（`lib/liquidGlassEffect.js` + `shaders/liquid-glass.glsl`）**
-   - 硬件双线性 9-Tap 高斯核仅在 `step ≤ 1.0` 纹素时连续积分，一旦下采样至 `0.25x` 且跨纹素放大 `step > 1.1`，遇到黑底与亮荧光绿硬边界便会退化为阶梯状纯色色块。现改为全 `0.5x` 分辨率三遍级联（每遍严格 `step ≤ 1.02`）叠加 12 点黄金角 Vogel 亚纹素滤波、有界斜率圆弧曲线（$x_{\text{arc}} = 0.935 x$）与柔和色调映射焦散，彻底消除纯色光斑。
-3. **解决腾讯 Linux 微信 4.x 在 GNOME Wayland 分数缩放下的输入法底边贴死问题（`lib/imePositionFixer.js`）**
-   - 微信 4.x 作为原生 Wayland Qt 客户端使用静态链接的 `QIBusPlatformInputContext` 调用 D-Bus `SetCursorLocation`，因 Wayland 隐藏顶层窗口全局坐标且 Qt 按 `2x` 缓冲倍率放大局部坐标（例如 `localY ≈ 535 × 2 = 1070 > 1030` 屏幕逻辑高度），致使候选词框恒被挤到屏幕最底边。`ImePositionFixer` 在合成器侧无侵入拦截 `CandidatePopup._setDummyCursorGeometry`，结合窗口 `resource_scale` 与点击焦点智能还原真实屏幕逻辑坐标。
+1. **Dock 恒定底座高度锁定、零窗口点击死区与最右侧应用网格图标对齐（`v1.3.1` · `lib/dockEnhancer.js`）**
+   - **恒定高度零页面跳动**：Clutter-14 的 `BoxLayout` 默认将子项首选高度乘以 `child.scale_y`，导致鼠标横扫放大图标时 Dock 高度与 `workArea` 呈正弦波跳变。现通过解绑 `St.Viewport` 裁剪轴（`hadjustment = null, vadjustment = null`）替代旧版 `128px` 顶部隐形垫高，并在静息态测量后显式锁定 `_box / _scrollView / _dashContainer / dash` 固定高度，使悬停前后 Dock 高度与工作区高度恒定 `Δ === 0px`。
+   - **消除屏幕底部软件点击/输入死区**：彻底删除旧版伸入工作区上方 `128px` 与左右 `190px` 的 `St.ScrollView` 透明遮挡层，将悬停触发顶边严格限制在静止 Dock 胶囊上沿 `bgY`，并在光标上移离开 Dock 回弹期间临时关闭突出图标的 `reactive` 拾取，使最大化或移至屏幕底部的软件底部按钮与输入框第一时间 `100%` 响应点击与输入。
+   - **修复最右侧应用网格图标重叠与高低错位**：恢复 `#dashtodockDashContainer` 原生 `St.BoxLayout` 消除 `20px` 二次内边距内缩重叠，并对全部应用槽位与 `DockShowAppsIcon` 同步施加完全一致的上下对称内边距与外边距，实现像素级水平基线对齐。
+2. **修复 Clutter-14 `ActorNode` 局部绘制导致的下层窗口左上方偏移（`v1.3.0` · `lib/backdropClone.js` + `lib/liquidGlassEffect.js`）**
+   - 使用 `Clutter.TransformNode.new(winActor.get_transform())` 包裹原点克隆并每帧重置离屏 FBO `modelview_matrix`，实现亚像素级 `1:1` 重合。
+3. **消除跨纹素跳采梳状滤波阶梯光斑与微信 Wayland 输入法底边贴死（`v1.3.0` · `lib/liquidGlassEffect.js` + `lib/imePositionFixer.js`）**
+   - 双金字塔锁死 `step ≤ 1.0` 多遍连续双线性高斯核 + 12 点黄金角柔化彻底消除纯色光斑；`ImePositionFixer` 自动修正微信 4.x 原生 Wayland Qt `2x` 缓冲坐标。
 
 ---
 
 ## 三、版本号与发版约定
 
-- **当前版本**：`1.3.0`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.0"` / `version: 130`）
+- **当前版本**：`1.3.1`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.1"` / `version: 131`）
 - **递增规则**：小改动末尾 `+1`（`1.3.x`），功能改动中间 `+1`（`1.x.0`），开头主版本号仅在作者明确指示时才 `+1`。
-- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.0_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.0/`）。
+- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.1_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.1/`）。

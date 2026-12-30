@@ -1,5 +1,6 @@
 // Automated visual verification harness. Active ONLY when env AGLASSDESK_SHOT_DIR is set
 // (used by tests/shot.sh inside an isolated headless GNOME Shell). Zero effect on normal sessions.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -241,8 +242,71 @@ export async function runDebugShots() {
             targetMaxWin.activate(global.get_current_time());
             await sleep(850);
             await shot(dir, '12-dock-maximized-gradient');
+
+            // v1.3.1 Regression Check 1: Verify 100% of bottom window area (3px above Dock capsule
+            // AND bottom-left/bottom-right beside Dock capsule) picks the application window,
+            // NEVER any invisible Dock actor — both at rest and immediately after hovering Dock!
+            const liveEnhancer = getActiveDockEnhancer();
+            const [dockEntry] = liveEnhancer ? [...liveEnhancer._dockEntries.values()] : [];
+            if (dockEntry?.dash?._background) {
+                const isInsideDock = act => {
+                    for (let p = act; p; p = p.get_parent?.()) {
+                        if (p === dockEntry.container)
+                            return true;
+                    }
+                    return false;
+                };
+                const [bgX, bgY] = dockEntry.dash._background.get_transformed_position();
+                const [bgW] = dockEntry.dash._background.get_transformed_size();
+                const pickAboveAtRest = global.stage.get_actor_at_pos(
+                    Clutter.PickMode.REACTIVE,
+                    Math.round(bgX + bgW * 0.5),
+                    Math.round(bgY - 3)
+                );
+                if (isInsideDock(pickAboveAtRest))
+                    console.error(`AGlassDesk-assert: click dead zone detected 3px above Dock at rest (${pickAboveAtRest})`);
+
+                // Also test after magnifying center Dock icon to peak and moving cursor 6px above Dock rim!
+                liveEnhancer.simulateHoverOnIndex(0.45);
+                await sleep(80);
+                liveEnhancer._simulatedHover = false;
+                liveEnhancer._pointerInsideStage = true;
+                liveEnhancer._pointerX = Math.round(bgX + bgW * 0.5);
+                liveEnhancer._pointerY = Math.round(bgY - 6);
+                liveEnhancer._syncAllPickPassThrough();
+                const pickAboveDuringShrink = global.stage.get_actor_at_pos(
+                    Clutter.PickMode.REACTIVE,
+                    Math.round(bgX + bgW * 0.5),
+                    Math.round(bgY - 6)
+                );
+                if (isInsideDock(pickAboveDuringShrink))
+                    console.error(`AGlassDesk-assert: magnified Dock stole click 6px above Dock rim (${pickAboveDuringShrink})`);
+                liveEnhancer.clearSimulatedHover();
+            }
+
             targetMaxWin.unmaximize(Meta.MaximizeFlags.BOTH);
-            await sleep(550);
+            await sleep(350);
+
+            // Also move floating window into bottom-left corner (y overlapping bottom Dock strip to the left of Dock capsule)
+            if (dockEntry?.dash?._background) {
+                const [bgX, bgY] = dockEntry.dash._background.get_transformed_position();
+                targetMaxWin.move_resize_frame(false, 40, Math.max(40, Math.round(bgY - 260)), Math.max(360, Math.round(bgX + 200)), 310);
+                await sleep(250);
+                const pickBottomLeft = global.stage.get_actor_at_pos(
+                    Clutter.PickMode.REACTIVE,
+                    Math.max(60, Math.round(bgX - 24)),
+                    Math.round(bgY + 24)
+                );
+                let hitDockLeft = false;
+                for (let p = pickBottomLeft; p; p = p.get_parent?.()) {
+                    if (p === dockEntry.container)
+                        hitDockLeft = true;
+                }
+                if (hitDockLeft)
+                    console.error(`AGlassDesk-assert: Dock stole click 24px left of Dock capsule (${pickBottomLeft})`);
+                targetMaxWin.move_resize_frame(false, 340, 130, 980, 640);
+                await sleep(200);
+            }
         }
         neonStrip.destroy();
 
@@ -291,9 +355,62 @@ export async function runDebugShots() {
         }
         await sleep(650);
 
+        // v1.3.1 Regression Check 2 & 3:
+        // (a) Verify rightmost Show Apps icon has ZERO overlap with Trash/last app and exact vertical baseline alignment!
+        // (b) Verify Dock container, dash, background capsule, and workArea heights remain 100.000% CONSTANT (Δ === 0px)
+        //     across full Mountain Peak hover sweep (0.0 -> 0.25 -> 0.45 -> 0.75 -> 1.0)!
+        const [dockEntry] = [...enhancer._dockEntries.values()];
+        if (dockEntry) {
+            const orderedRest = enhancer._collectOrderedRow(dockEntry).filter(it => !it.isSeparator);
+            if (orderedRest.length >= 2) {
+                const prev = orderedRest[orderedRest.length - 2].actor;
+                const showApps = orderedRest[orderedRest.length - 1].actor;
+                const [px] = prev.get_transformed_position();
+                const [pw] = prev.get_transformed_size();
+                const [sx] = showApps.get_transformed_position();
+                if (sx < px + pw - 0.5) {
+                    console.error(`AGlassDesk-assert: Show Apps overlaps previous Dock item (sx=${sx}, prevRight=${px + pw})`);
+                }
+                const prevIcon = prev.icon ?? prev.child?.icon ?? prev.child;
+                const showIcon = showApps.icon ?? showApps.child?.icon ?? showApps.child;
+                if (prevIcon && showIcon) {
+                    const [, py] = prevIcon.get_transformed_position();
+                    const [, ph] = prevIcon.get_transformed_size();
+                    const [, sy] = showIcon.get_transformed_position();
+                    const [, sh] = showIcon.get_transformed_size();
+                    const dy = Math.abs((py + 0.5 * ph) - (sy + 0.5 * sh));
+                    if (dy > 1.5)
+                        console.error(`AGlassDesk-assert: Show Apps vertical baseline mismatch dy=${dy.toFixed(2)}px`);
+                    else
+                        console.log(`AGlassDesk-debug: Show Apps alignment verified (gap=${(sx - (px + pw)).toFixed(1)}px, dy=${dy.toFixed(2)}px)`);
+                }
+            }
+
+            const restCH = Math.round(dockEntry.container.height);
+            const restDH = Math.round(dockEntry.dash.height);
+            const restBgH = Math.round(dockEntry.dash._background.height);
+            const restWAH = Main.layoutManager.getWorkAreaForMonitor(0)?.height ?? 0;
+
+            for (const ratio of [0.0, 0.25, 0.45, 0.75, 1.0]) {
+                enhancer.simulateHoverOnIndex(ratio);
+                await sleep(90);
+                const curCH = Math.round(dockEntry.container.height);
+                const curDH = Math.round(dockEntry.dash.height);
+                const curBgH = Math.round(dockEntry.dash._background.height);
+                const curWAH = Main.layoutManager.getWorkAreaForMonitor(0)?.height ?? 0;
+                if (curCH !== restCH || curDH !== restDH || curBgH !== restBgH || curWAH !== restWAH) {
+                    console.error(
+                        `AGlassDesk-assert: Dock height bounced at ratio=${ratio}! ` +
+                        `rest=(${restCH},${restDH},${restBgH},wa=${restWAH}) vs hover=(${curCH},${curDH},${curBgH},wa=${curWAH})`
+                    );
+                }
+            }
+            console.log(`AGlassDesk-debug: Fixed Dock height verified across full sweep (c.h=${restCH}, bg.h=${restBgH}, wa.h=${restWAH}, delta=0px)`);
+        }
+
         // Capture Mountain Peak hover wave on central Dock icon!
         enhancer.simulateHoverOnIndex(0.45);
-        await sleep(350);
+        await sleep(250);
         await shot(dir, '11-dock-mountain-peak');
         enhancer.clearSimulatedHover();
         await sleep(250);

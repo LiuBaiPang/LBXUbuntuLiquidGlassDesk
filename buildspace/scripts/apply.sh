@@ -201,7 +201,11 @@ if ag_has_schema org.gnome.shell.extensions.dash-to-dock; then
   run_step gsettings set org.gnome.shell.extensions.dash-to-dock intellihide false
   run_step gsettings set org.gnome.shell.extensions.dash-to-dock transparency-mode 'FIXED'
   run_step gsettings set org.gnome.shell.extensions.dash-to-dock background-opacity 0.0
-  run_step gsettings set org.gnome.shell.extensions.dash-to-dock dash-max-icon-size 48
+  CUR_DOCK_BASE="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" dock-base-size 2>/dev/null || echo "48")"
+  if [[ ! "${CUR_DOCK_BASE}" =~ ^[0-9]+$ ]]; then
+    CUR_DOCK_BASE=48
+  fi
+  run_step gsettings set org.gnome.shell.extensions.dash-to-dock dash-max-icon-size "${CUR_DOCK_BASE}"
   run_step gsettings set org.gnome.shell.extensions.dash-to-dock icon-size-fixed false
   run_step gsettings set org.gnome.shell.extensions.dash-to-dock running-indicator-style 'DOTS'
   run_step gsettings set org.gnome.shell.extensions.dash-to-dock show-apps-at-top false

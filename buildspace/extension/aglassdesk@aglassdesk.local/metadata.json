@@ -1,12 +1,12 @@
 {
   "uuid": "aglassdesk@aglassdesk.local",
   "name": "AGlassDesk Liquid Glass",
-  "description": "macOS 27 Golden Gate x LBX Liquid Glass desktop & window optical refraction engine, custom glass tint palette, Mountain Peak Dock, 5-card system status widgets, WeChat Wayland IME cursor alignment, and GLSL Genie window animations for GNOME Shell 46.",
+  "description": "macOS 27 Golden Gate x LBX Liquid Glass desktop & window optical refraction engine, custom glass tint palette, fixed-height Mountain Peak Dock, 5-card system status widgets, WeChat Wayland IME cursor alignment, and GLSL Genie window animations for GNOME Shell 46.",
   "shell-version": [
     "46"
   ],
   "settings-schema": "org.gnome.shell.extensions.aglassdesk",
   "url": "https://github.com/LiuBaiPang/LBXUbuntuLiquidGlassDesk",
-  "version": 130,
-  "version-name": "1.3.0"
+  "version": 131,
+  "version-name": "1.3.1"
 }
