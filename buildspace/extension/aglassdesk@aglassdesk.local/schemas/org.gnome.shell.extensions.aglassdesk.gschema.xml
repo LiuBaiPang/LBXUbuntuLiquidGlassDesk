@@ -99,9 +99,21 @@
     </key>
 
     <key name="tint-opacity" type="d">
-      <default>0.32</default>
+      <default>0.30</default>
       <range min="0.0" max="0.85"/>
       <summary>Adaptive glass tint opacity</summary>
+    </key>
+
+    <key name="dark-tint-color" type="s">
+      <default>'#161618'</default>
+      <summary>Dark mode Liquid Glass base tint color (#RRGGBB)</summary>
+      <description>Base tint color blended into Liquid Glass surfaces, GTK sidebars, Terminal headerbar, and IME candidate bar in Dark mode. Defaults to neutral macOS obsidian-graphite grey (#161618) with zero blue cast.</description>
+    </key>
+
+    <key name="light-tint-color" type="s">
+      <default>'#f7f7f9'</default>
+      <summary>Light mode Liquid Glass base tint color (#RRGGBB)</summary>
+      <description>Base tint color blended into Liquid Glass surfaces, GTK sidebars, Terminal headerbar, and IME candidate bar in Light mode.</description>
     </key>
 
     <key name="inner-shadow" type="d">

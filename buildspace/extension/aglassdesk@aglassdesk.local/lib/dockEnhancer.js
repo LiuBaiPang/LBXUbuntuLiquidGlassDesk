@@ -531,6 +531,17 @@ export class DockEnhancer {
             this._sizeSyncId = 0;
             if (!this._enabled)
                 return GLib.SOURCE_REMOVE;
+            // Defer Dock size/strut recalculations if Overview is mid-transition so we never
+            // trigger a `workareas-changed` jump right as Overview returns to the desktop!
+            if (Main.overview?.animationInProgress) {
+                this._sizeSyncId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+                    this._sizeSyncId = 0;
+                    if (this._enabled)
+                        this._scheduleDockSizeSync();
+                    return GLib.SOURCE_REMOVE;
+                });
+                return GLib.SOURCE_REMOVE;
+            }
             for (const entry of this._dockEntries.values())
                 this._applyDockSize(entry);
             this._scheduleBackdropCheck(false);
@@ -705,7 +716,11 @@ export class DockEnhancer {
                 this._ensureTick();
             });
             this._overviewHiddenId = Main.overview.connect('hidden', () => {
-                this._updateTargetsAndEnsureTick();
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 140, () => {
+                    if (this._enabled && !Main.overview?.visible)
+                        this._updateTargetsAndEnsureTick();
+                    return GLib.SOURCE_REMOVE;
+                });
             });
         }
     }
@@ -1247,21 +1262,21 @@ export class DockEnhancer {
                 opacity: prevStates.get(i) ? 255 : 0,
             });
 
-            // Upper 22px feather tucked underneath maximized window bottom edge (zero seam!)
+            // Upper 22px feather tucked underneath maximized window bottom edge (zero seam, neutral obsidian!)
             const topBand = new St.Widget({
                 reactive: false,
                 width: mon.width,
                 height: featherH,
-                style: `background-gradient-direction: vertical; background-gradient-start: rgba(20, 26, 40, 0.0); background-gradient-end: rgba(20, 26, 40, ${seamAlpha});`,
+                style: `background-gradient-direction: vertical; background-gradient-start: rgba(18, 18, 20, 0.0); background-gradient-end: rgba(18, 18, 20, ${seamAlpha});`,
             });
 
-            // Main Dock backdrop vertical luminance gradient: soft slate-charcoal under window -> deep obsidian at screen bottom
+            // Main Dock backdrop vertical luminance gradient: neutral graphite under window -> pure obsidian at screen bottom
             const mainBand = new St.Widget({
                 reactive: false,
                 width: mon.width,
                 height: dockZoneH,
                 y_expand: true,
-                style: `background-gradient-direction: vertical; background-gradient-start: rgba(20, 26, 40, ${seamAlpha}); background-gradient-end: rgba(3, 5, 10, ${deepAlpha}); box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);`,
+                style: `background-gradient-direction: vertical; background-gradient-start: rgba(18, 18, 20, ${seamAlpha}); background-gradient-end: rgba(4, 4, 5, ${deepAlpha}); box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);`,
             });
 
             actor.add_child(topBand);

@@ -112,9 +112,11 @@ for (const reqKey of [
     'dock-max-width-ratio',
     'dock-maximized-backdrop',
     'dock-backdrop-opacity',
+    'dark-tint-color',
+    'light-tint-color',
 ]) {
     if (!schema.has_key(reqKey))
-        throw new Error(`Missing required v1.2.0 schema key '${reqKey}'`);
+        throw new Error(`Missing required v1.3.0 schema key '${reqKey}'`);
 }
 
 for (const [pName, preset] of Object.entries(PRESETS)) {

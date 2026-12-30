@@ -6,8 +6,89 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import { PRESETS } from './lib/constants.js';
+import {
+    DEFAULT_DARK_TINT_HEX,
+    DEFAULT_LIGHT_TINT_HEX,
+    parseHexColor,
+    PRESETS,
+    TINT_SWATCHES,
+} from './lib/constants.js';
 import { syncGtkWindowGlassCss } from './lib/gtkGlassSync.js';
+
+function rgbaToHex(rgba) {
+    const r = Math.max(0, Math.min(255, Math.round(rgba.red * 255)));
+    const g = Math.max(0, Math.min(255, Math.round(rgba.green * 255)));
+    const b = Math.max(0, Math.min(255, Math.round(rgba.blue * 255)));
+    return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+function hexToGdkRgba(hexStr, fallbackHex) {
+    const parsed = parseHexColor(hexStr, fallbackHex);
+    const rgba = new Gdk.RGBA();
+    rgba.red = parsed.r;
+    rgba.green = parsed.g;
+    rgba.blue = parsed.b;
+    rgba.alpha = 1.0;
+    return rgba;
+}
+
+function addColorPickerRow(group, settings, key, fallbackHex, title, subtitlePrefix) {
+    const curHex = parseHexColor(settings.get_string(key), fallbackHex).hex;
+    const row = new Adw.ActionRow({
+        title,
+        subtitle: `${subtitlePrefix} · 当前色值：${curHex.toUpperCase()}`,
+    });
+
+    let updating = false;
+    let pickerBtn;
+
+    if (typeof Gtk.ColorDialog === 'function' && typeof Gtk.ColorDialogButton === 'function') {
+        const dialog = new Gtk.ColorDialog({ with_alpha: false });
+        pickerBtn = new Gtk.ColorDialogButton({
+            dialog,
+            rgba: hexToGdkRgba(curHex, fallbackHex),
+            valign: Gtk.Align.CENTER,
+        });
+        pickerBtn.connect('notify::rgba', () => {
+            if (updating)
+                return;
+            const hex = rgbaToHex(pickerBtn.get_rgba());
+            if (settings.get_string(key) !== hex)
+                settings.set_string(key, hex);
+        });
+        settings.connect(`changed::${key}`, () => {
+            updating = true;
+            const nextHex = parseHexColor(settings.get_string(key), fallbackHex).hex;
+            pickerBtn.set_rgba(hexToGdkRgba(nextHex, fallbackHex));
+            row.set_subtitle(`${subtitlePrefix} · 当前色值：${nextHex.toUpperCase()}`);
+            updating = false;
+        });
+    } else {
+        pickerBtn = new Gtk.ColorButton({
+            rgba: hexToGdkRgba(curHex, fallbackHex),
+            use_alpha: false,
+            valign: Gtk.Align.CENTER,
+        });
+        pickerBtn.connect('color-set', () => {
+            if (updating)
+                return;
+            const hex = rgbaToHex(pickerBtn.get_rgba());
+            if (settings.get_string(key) !== hex)
+                settings.set_string(key, hex);
+        });
+        settings.connect(`changed::${key}`, () => {
+            updating = true;
+            const nextHex = parseHexColor(settings.get_string(key), fallbackHex).hex;
+            pickerBtn.set_rgba(hexToGdkRgba(nextHex, fallbackHex));
+            row.set_subtitle(`${subtitlePrefix} · 当前色值：${nextHex.toUpperCase()}`);
+            updating = false;
+        });
+    }
+
+    row.add_suffix(pickerBtn);
+    group.add(row);
+    return row;
+}
 
 function addSwitchRow(group, settings, key, title, subtitle) {
     const row = new Adw.SwitchRow({ title, subtitle });
@@ -127,8 +208,8 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         const desktopInterface = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
         const bgSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.background' });
 
-        window.set_default_size(760, 820);
-        window.set_title('AGlassDesk v1.2.0 · macOS 27 液态玻璃、Dock 山峰光效、壁纸与动画设置');
+        window.set_default_size(760, 860);
+        window.set_title('AGlassDesk v1.3.0 · macOS 27 液态玻璃、自由底色、山峰 Dock 与动画设置');
 
         // =====================================================================
         // Page 1: 透明度与光效 (macOS 27 Liquid Glass & Application Window Glass)
@@ -173,6 +254,103 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
             '鼠标掠过设置侧栏、终端顶栏、Dock、控制中心与菜单时产生径向随动高光'
         );
 
+        // Glass Base Tint Color Picker & Curated Swatches Group (v1.3.0)
+        const triggerGtkSync = () => {
+            const mode = settings.get_string('appearance-mode');
+            const isDark = mode === 'dark' ||
+                (mode === 'auto' && desktopInterface.get_string('color-scheme') !== 'prefer-light');
+            syncGtkWindowGlassCss({
+                isDark,
+                sidebarOpacity: settings.get_double('window-sidebar-opacity'),
+                darkTintHex: settings.get_string('dark-tint-color'),
+                lightTintHex: settings.get_string('light-tint-color'),
+            });
+        };
+
+        const tintGroup = new Adw.PreferencesGroup({
+            title: '玻璃底色与色调定制 (Glass Base Tint · 零蓝偏自由调色)',
+            description: '默认采用苹果原生曜石中性灰（无蓝偏）；可点击下方色板一键换色，或打开自由取色盘调成任意颜色，实时联动全桌面玻璃、设置/文件侧栏、终端顶栏与输入法候选框。',
+        });
+        mainPage.add(tintGroup);
+
+        const swatchRow = new Adw.ActionRow({
+            title: '一键精选玻璃底色色板',
+            subtitle: '同时匹配深色模式与浅色模式的协调玻璃基底色',
+        });
+        const swatchWrap = new Gtk.FlowBox({
+            selection_mode: Gtk.SelectionMode.NONE,
+            max_children_per_line: 3,
+            min_children_per_line: 2,
+            column_spacing: 6,
+            row_spacing: 6,
+            valign: Gtk.Align.CENTER,
+            margin_top: 6,
+            margin_bottom: 6,
+        });
+        const swatchButtons = [];
+        const refreshActiveSwatch = () => {
+            const curD = parseHexColor(settings.get_string('dark-tint-color'), DEFAULT_DARK_TINT_HEX).hex;
+            for (const { btn, sw } of swatchButtons) {
+                if (curD === sw.dark.toLowerCase())
+                    btn.add_css_class('suggested-action');
+                else
+                    btn.remove_css_class('suggested-action');
+            }
+        };
+        for (const sw of TINT_SWATCHES) {
+            const btn = new Gtk.Button({
+                label: sw.label,
+                valign: Gtk.Align.CENTER,
+            });
+            btn.connect('clicked', () => {
+                settings.set_string('dark-tint-color', sw.dark);
+                settings.set_string('light-tint-color', sw.light);
+                refreshActiveSwatch();
+                triggerGtkSync();
+            });
+            swatchWrap.append(btn);
+            swatchButtons.push({ btn, sw });
+        }
+        refreshActiveSwatch();
+        swatchRow.add_suffix(swatchWrap);
+        tintGroup.add(swatchRow);
+
+        addColorPickerRow(
+            tintGroup,
+            settings,
+            'dark-tint-color',
+            DEFAULT_DARK_TINT_HEX,
+            '深色模式玻璃底色 (自由取色)',
+            '点击右侧色块可选择任意自定义 RGB / Hex 玻璃底色'
+        );
+
+        addColorPickerRow(
+            tintGroup,
+            settings,
+            'light-tint-color',
+            DEFAULT_LIGHT_TINT_HEX,
+            '浅色模式玻璃底色 (自由取色)',
+            '浅色石英模式下的玻璃基底色'
+        );
+
+        addSliderRow(
+            tintGroup,
+            settings,
+            'tint-opacity',
+            '玻璃底色着色浓度',
+            '向左更接近纯透明原色折射，向右更突显你所选的玻璃底色质感',
+            0.0,
+            0.85,
+            0.02,
+            2
+        );
+
+        settings.connect('changed::dark-tint-color', () => {
+            refreshActiveSwatch();
+            triggerGtkSync();
+        });
+        settings.connect('changed::light-tint-color', triggerGtkSync);
+
         // Application Window Liquid Glass Group
         const winGlassGroup = new Adw.PreferencesGroup({
             title: '应用窗口液态玻璃 (设置左侧 · 文件左侧 · 终端顶部)',
@@ -214,15 +392,7 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         );
 
         // Live sync GTK4/GTK3/Terminal CSS whenever window-sidebar-opacity changes in prefs
-        settings.connect('changed::window-sidebar-opacity', () => {
-            const mode = settings.get_string('appearance-mode');
-            const isDark = mode === 'dark' ||
-                (mode === 'auto' && desktopInterface.get_string('color-scheme') !== 'prefer-light');
-            syncGtkWindowGlassCss({
-                isDark,
-                sidebarOpacity: settings.get_double('window-sidebar-opacity'),
-            });
-        });
+        settings.connect('changed::window-sidebar-opacity', triggerGtkSync);
 
         // Preset, Theme & Quality Tier Group
         const presetGroup = new Adw.PreferencesGroup({

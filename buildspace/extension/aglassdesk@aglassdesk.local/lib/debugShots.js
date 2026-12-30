@@ -147,6 +147,24 @@ export async function runDebugShots() {
         // Capture 08-window-glass FIRST while Settings is cleanly focused!
         await shot(dir, '08-window-glass');
 
+        // 15. Verify v1.3.0 Window-over-Window 1:1 Subpixel Alignment & Smooth Bezel over Neon Green!
+        // Place a bright neon-green wallpaper backdrop behind settingsWin's left/bottom edges while
+        // bgWin sits at x=420, y=36 — proving bgWin's left edge at x=420 continues straight through
+        // settingsWin's glass sidebar (x=340..600) with ZERO left/upward shift and ZERO blocky bands!
+        const neonBackdrop = new St.Widget({
+            reactive: false,
+            x: 260,
+            y: 20,
+            width: 900,
+            height: 860,
+            style: 'background-color: #76ee18;',
+        });
+        Main.layoutManager._backgroundGroup?.add_child(neonBackdrop);
+        await sleep(450);
+        await shot(dir, '15-window-alignment-neon-bezel');
+        neonBackdrop.destroy();
+        await sleep(250);
+
         // 10. Simulate live Chinese Input Method (IBus) candidate popup right over high-contrast IDE text!
         const imeBp = new BoxPointer.BoxPointer(St.Side.TOP);
         imeBp.style_class = 'candidate-popup-boxpointer';

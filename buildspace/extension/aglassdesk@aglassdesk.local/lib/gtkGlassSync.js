@@ -1,6 +1,12 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
+import {
+    DEFAULT_DARK_TINT_HEX,
+    DEFAULT_LIGHT_TINT_HEX,
+    parseHexColor,
+} from './constants.js';
+
 const IMPORT_LINE = '@import url("aglass-window.css");';
 
 function ensureImportInGtkCss(dirPath) {
@@ -21,24 +27,32 @@ function ensureImportInGtkCss(dirPath) {
 
 /**
  * Synchronizes GTK4 (Settings/Files sidebars), GTK3 (Terminal top headerbar & legacy sidebars),
- * and GNOME Terminal VTE profile transparency with the user's chosen AGlassDesk settings.
- * Pure Gio/GLib module — safe to invoke from prefs.js or CLI scripts.
+ * and GNOME Terminal VTE profile transparency with the user's chosen AGlassDesk tint & opacity.
+ * Pure Gio/GLib module — safe to invoke from extension.js, prefs.js, or CLI scripts.
  */
-export function syncGtkWindowGlassCss({ isDark = true, sidebarOpacity = 0.24 } = {}) {
+export function syncGtkWindowGlassCss({
+    isDark = true,
+    sidebarOpacity = 0.24,
+    darkTintHex = DEFAULT_DARK_TINT_HEX,
+    lightTintHex = DEFAULT_LIGHT_TINT_HEX,
+} = {}) {
     const alpha = Math.max(0.06, Math.min(0.88, Number(sidebarOpacity) || 0.24));
     const alphaStr = alpha.toFixed(3);
     const headerAlphaStr = Math.max(0.06, Math.min(0.90, alpha + 0.02)).toFixed(3);
 
-    const rgb = isDark ? '16, 24, 44' : '246, 249, 255';
-    const contentBg = isDark ? '#242424' : '#ffffff';
-    const borderRgba = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(16, 30, 58, 0.12)';
-    const topHighlight = isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.68)';
+    const parsedTint = isDark
+        ? parseHexColor(darkTintHex, DEFAULT_DARK_TINT_HEX)
+        : parseHexColor(lightTintHex, DEFAULT_LIGHT_TINT_HEX);
+    const rgb = `${parsedTint.r255}, ${parsedTint.g255}, ${parsedTint.b255}`;
+    const contentBg = isDark ? '#232324' : '#ffffff';
+    const borderRgba = isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(20, 20, 24, 0.11)';
+    const topHighlight = isDark ? 'rgba(255, 255, 255, 0.17)' : 'rgba(255, 255, 255, 0.68)';
 
     const configDir = GLib.get_user_config_dir();
     const gtk4Dir = GLib.build_filenamev([configDir, 'gtk-4.0']);
     const gtk3Dir = GLib.build_filenamev([configDir, 'gtk-3.0']);
 
-    const gtk4Css = `/* AGlassDesk 3.0 — GTK4 / Libadwaita Translucent Sidebar over Compositor Liquid Glass */
+    const gtk4Css = `/* AGlassDesk v1.3.0 — GTK4 / Libadwaita Translucent Sidebar over Compositor Liquid Glass */
 @define-color sidebar_bg_color rgba(${rgb}, ${alphaStr});
 @define-color sidebar_backdrop_color rgba(${rgb}, ${alphaStr});
 
@@ -79,7 +93,7 @@ window.background.csd > widget > leaflet.unfolded > box > stack.background {
 }
 `;
 
-    const gtk3Css = `/* AGlassDesk 3.0 — GTK3 & GNOME Terminal Headerbar over Compositor Liquid Glass */
+    const gtk3Css = `/* AGlassDesk v1.3.0 — GTK3 & GNOME Terminal Headerbar over Compositor Liquid Glass */
 terminal-window.background,
 .terminal-window.background,
 terminal-window.background.csd,
@@ -120,9 +134,6 @@ placessidebar,
         console.warn(`AGlassDesk: GTK3 aglass-window.css sync warning: ${e}`);
     }
 
-    // Also keep GNOME Terminal's active profile ARGB-enabled so its Wayland window
-    // allocates an alpha channel (allowing the top headerbar to show full Liquid Glass
-    // while keeping terminal code text crisp at ~85% opacity).
     try {
         const schemaSource = Gio.SettingsSchemaSource.get_default();
         if (schemaSource?.lookup('org.gnome.Terminal.ProfilesList', true) &&

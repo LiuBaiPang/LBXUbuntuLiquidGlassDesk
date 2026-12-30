@@ -259,7 +259,7 @@ do_switch_mode() {
     gtk4_src="${SYS_GTK4_DIR}/dark"
     preset="tahoe-dark"
     clarity="0.62"; refraction="0.72"; bezel="20.0"; blur="12.0"; dispersion="0.28"
-    fresnel="0.65"; specular="0.55"; edge_glow="0.38"; tint_opacity="0.32"; inner_shadow="0.22"
+    fresnel="0.65"; specular="0.55"; edge_glow="0.34"; tint_opacity="0.30"; inner_shadow="0.22"
   else
     color_scheme="prefer-light"
     gtk_theme="MacTahoe-Light"
@@ -268,7 +268,7 @@ do_switch_mode() {
     gtk4_src="${SYS_GTK4_DIR}/light"
     preset="tahoe-light"
     clarity="0.64"; refraction="0.70"; bezel="20.0"; blur="13.0"; dispersion="0.26"
-    fresnel="0.72"; specular="0.60"; edge_glow="0.32"; tint_opacity="0.34"; inner_shadow="0.14"
+    fresnel="0.72"; specular="0.60"; edge_glow="0.28"; tint_opacity="0.34"; inner_shadow="0.14"
   fi
 
   mkdir -p "${USER_GTK4_DIR}" "${USER_GTK3_DIR}"
@@ -277,18 +277,25 @@ do_switch_mode() {
          "${USER_GTK4_DIR}/aglass-window.css"
   cp -a "${gtk4_src}/." "${USER_GTK4_DIR}/"
 
-  local sidebar_opacity is_dark_bool sync_mod
+  local sidebar_opacity dark_hex light_hex is_dark_bool sync_mod
   sidebar_opacity="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" window-sidebar-opacity 2>/dev/null || echo "0.24")"
+  dark_hex="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" dark-tint-color 2>/dev/null | tr -d "'" || echo "#161618")"
+  light_hex="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" light-tint-color 2>/dev/null | tr -d "'" || echo "#f7f7f9")"
   is_dark_bool="$([[ "${target}" == "dark" ]] && echo "true" || echo "false")"
   sync_mod="${SYS_EXT_DIR}/lib/gtkGlassSync.js"
   [[ -f "${USER_EXT_DIR}/lib/gtkGlassSync.js" ]] && sync_mod="${USER_EXT_DIR}/lib/gtkGlassSync.js"
 
-  python3 - "${sync_mod}" "${is_dark_bool}" "${sidebar_opacity}" <<'PY' || true
+  python3 - "${sync_mod}" "${is_dark_bool}" "${sidebar_opacity}" "${dark_hex}" "${light_hex}" <<'PY' || true
 import os, subprocess, sys, tempfile
-mod_path, is_dark, opacity = sys.argv[1], sys.argv[2], sys.argv[3]
+mod_path, is_dark, opacity, d_hex, l_hex = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 script = f"""
 import {{ syncGtkWindowGlassCss }} from 'file://{mod_path}';
-syncGtkWindowGlassCss({{ isDark: {is_dark}, sidebarOpacity: {opacity} }});
+syncGtkWindowGlassCss({{
+    isDark: {is_dark},
+    sidebarOpacity: {opacity},
+    darkTintHex: {d_hex!r},
+    lightTintHex: {l_hex!r},
+}});
 """
 with tempfile.NamedTemporaryFile('w', suffix='.mjs', delete=False) as tf:
     tf.write(script)
@@ -581,6 +588,8 @@ case "${CMD}" in
     echo "Appearance Mode    : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" appearance-mode 2>/dev/null || echo unknown)"
     echo "Preset             : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" preset 2>/dev/null || echo unknown)"
     echo "Glass Clarity      : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" glass-clarity 2>/dev/null || echo unknown)"
+    echo "Dark Tint Color    : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" dark-tint-color 2>/dev/null || echo unknown)"
+    echo "Light Tint Color   : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" light-tint-color 2>/dev/null || echo unknown)"
     echo "Dock Magnification : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" dock-magnification 2>/dev/null || echo unknown)"
     echo "Dock Base Height   : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" dock-base-size 2>/dev/null || echo unknown)"
     echo "Dock Auto Shrink   : $(ag_ext_gsettings get "${EXT_SCHEMA_ID}" dock-auto-shrink 2>/dev/null || echo unknown)"

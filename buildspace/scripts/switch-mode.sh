@@ -47,8 +47,8 @@ if [[ "${TARGET}" == "dark" ]]; then
   DISPERSION="0.28"
   FRESNEL="0.65"
   SPECULAR="0.55"
-  EDGE_GLOW="0.38"
-  TINT_OPACITY="0.32"
+  EDGE_GLOW="0.34"
+  TINT_OPACITY="0.30"
   INNER_SHADOW="0.22"
 else
   COLOR_SCHEME="prefer-light"
@@ -64,7 +64,7 @@ else
   DISPERSION="0.26"
   FRESNEL="0.72"
   SPECULAR="0.60"
-  EDGE_GLOW="0.32"
+  EDGE_GLOW="0.28"
   TINT_OPACITY="0.34"
   INNER_SHADOW="0.14"
 fi
@@ -79,17 +79,24 @@ cp -a "${GTK4_SRC}/." "${USER_GTK4_DIR}/"
 
 # Sync translucent GTK4 sidebars (Settings/Files), GTK3 headerbars (Terminal top), and GNOME Terminal RGBA profile
 SIDEBAR_OPACITY="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" window-sidebar-opacity 2>/dev/null || echo "0.24")"
+DARK_TINT_HEX="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" dark-tint-color 2>/dev/null | tr -d "'" || echo "#161618")"
+LIGHT_TINT_HEX="$(ag_ext_gsettings get "${EXT_SCHEMA_ID}" light-tint-color 2>/dev/null | tr -d "'" || echo "#f7f7f9")"
 IS_DARK_BOOL="$([[ "${TARGET}" == "dark" ]] && echo "true" || echo "false")"
 SYNC_MODULE="${USER_EXT_DIR}/lib/gtkGlassSync.js"
 if [[ ! -f "${SYNC_MODULE}" ]]; then
   SYNC_MODULE="${EXT_SRC_DIR}/lib/gtkGlassSync.js"
 fi
-python3 - "${SYNC_MODULE}" "${IS_DARK_BOOL}" "${SIDEBAR_OPACITY}" <<'PY'
+python3 - "${SYNC_MODULE}" "${IS_DARK_BOOL}" "${SIDEBAR_OPACITY}" "${DARK_TINT_HEX}" "${LIGHT_TINT_HEX}" <<'PY'
 import subprocess, sys, tempfile, os
-mod_path, is_dark, opacity = sys.argv[1], sys.argv[2], sys.argv[3]
+mod_path, is_dark, opacity, d_hex, l_hex = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 script = f"""
 import {{ syncGtkWindowGlassCss }} from 'file://{mod_path}';
-syncGtkWindowGlassCss({{ isDark: {is_dark}, sidebarOpacity: {opacity} }});
+syncGtkWindowGlassCss({{
+    isDark: {is_dark},
+    sidebarOpacity: {opacity},
+    darkTintHex: {d_hex!r},
+    lightTintHex: {l_hex!r},
+}});
 """
 with tempfile.NamedTemporaryFile('w', suffix='.mjs', delete=False) as tf:
     tf.write(script)

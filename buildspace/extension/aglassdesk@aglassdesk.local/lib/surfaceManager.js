@@ -6,6 +6,11 @@ import St from 'gi://St';
 import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {
+    DEFAULT_DARK_TINT_HEX,
+    DEFAULT_LIGHT_TINT_HEX,
+    parseHexColor,
+} from './constants.js';
 import { DesktopWidgetsManager } from './desktopWidgets.js';
 import { DockEnhancer } from './dockEnhancer.js';
 import { GlassSurface } from './glassSurface.js';
@@ -79,6 +84,8 @@ export class SurfaceManager {
         this._overviewBgGroup = null;
         this._overviewBgManagers = [];
         this._overviewMonitorsId = 0;
+        this._overviewStateAdj = null;
+        this._overviewStateAdjId = 0;
 
         this._widgets = new DesktopWidgetsManager(
             extensionDir,
@@ -127,6 +134,15 @@ export class SurfaceManager {
         const blurRadius = Math.max(0.0, Math.min(36.0, baseBlur * (1.0 - clarityDelta * 0.45)));
         const tintOpacity = Math.max(0.05, Math.min(0.85, baseTint * (1.0 - clarityDelta * 0.72)));
 
+        const isDark = this._isDarkFn();
+        const tintHex = isDark
+            ? this._settings.get_string('dark-tint-color')
+            : this._settings.get_string('light-tint-color');
+        const parsedTint = parseHexColor(
+            tintHex,
+            isDark ? DEFAULT_DARK_TINT_HEX : DEFAULT_LIGHT_TINT_HEX
+        );
+
         return {
             refraction,
             bezelWidth: this._settings.get_double('bezel-width'),
@@ -136,8 +152,11 @@ export class SurfaceManager {
             specular: this._settings.get_double('specular-strength'),
             edgeGlow: this._settings.get_double('edge-glow'),
             tintOpacity,
+            tintR: parsedTint.r,
+            tintG: parsedTint.g,
+            tintB: parsedTint.b,
             innerShadow: this._settings.get_double('inner-shadow'),
-            isDark: this._isDarkFn(),
+            isDark,
             opacity: 1.0,
             lite: this._effectiveBackdropMode() === 'lite',
         };
@@ -581,11 +600,28 @@ export class SurfaceManager {
             this._overviewBgGroup = new Clutter.Actor({
                 name: 'aglassdesk-launchpad-backdrop',
                 reactive: false,
+                opacity: Main.overview?.visible ? 255 : 0,
             });
             target.insert_child_at_index(this._overviewBgGroup, 0);
             this._overviewMonitorsId = Main.layoutManager.connect('monitors-changed', () => {
                 this._rebuildOverviewBackgrounds();
             });
+
+            // Smoothly fade Launchpad blurred backdrop in/out along Overview stateAdjustment
+            // (0.0 = normal desktop .. 1.0 = window picker .. 2.0 = app grid) so exiting
+            // Multitasking Overview glides back to the desktop with zero last-frame pop/shake!
+            const stateAdj = Main.overview?._overview?.controls?._stateAdjustment ?? null;
+            if (stateAdj) {
+                this._overviewStateAdj = stateAdj;
+                const syncOpacity = () => {
+                    if (!this._overviewBgGroup)
+                        return;
+                    const t = Math.max(0.0, Math.min(1.0, stateAdj.value ?? 0.0));
+                    this._overviewBgGroup.opacity = Math.round(t * 255);
+                };
+                this._overviewStateAdjId = stateAdj.connect('notify::value', syncOpacity);
+                syncOpacity();
+            }
         }
 
         this._rebuildOverviewBackgrounds();
@@ -662,6 +698,16 @@ export class SurfaceManager {
     }
 
     _removeOverviewEffect() {
+        if (this._overviewStateAdj && this._overviewStateAdjId) {
+            try {
+                this._overviewStateAdj.disconnect(this._overviewStateAdjId);
+            } catch {
+                // Ignore
+            }
+        }
+        this._overviewStateAdj = null;
+        this._overviewStateAdjId = 0;
+
         if (this._overviewMonitorsId && Main.layoutManager) {
             Main.layoutManager.disconnect(this._overviewMonitorsId);
             this._overviewMonitorsId = 0;

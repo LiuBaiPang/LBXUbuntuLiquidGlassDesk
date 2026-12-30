@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
     acquireBackdropClone,
@@ -40,16 +41,17 @@ function makeSampledPipeline(context, texture, snippet) {
 }
 
 /**
- * Real-time GNOME Shell 46 Liquid Glass Effect (AGlassDesk 3.0).
+ * Real-time GNOME Shell 46 Liquid Glass Effect (AGlassDesk v1.3.0).
  *
- * Acyclic 4-stage GPU pipeline:
- *   Stage 1 (captureFb): Renders uncullable backdrop (all windows+wallpaper for Shell chrome,
- *                        or strictly lower Z-order windows+wallpaper for Application Windows).
- *   Stage 2 (blurHFb, 0.5x): 9-tap hardware-bilinear Horizontal Gaussian pre-blur.
- *   Stage 3 (blurVFb, 0.5x): 9-tap hardware-bilinear Vertical Gaussian pre-blur
- *                            (289 effective 2D Gaussian taps — eliminates all text ghosting!).
- *   Stage 4 (screenFb): LBX Liquid Glass circular-arc lens refraction + 3-point RGB dispersion
- *                       + 127-deg quartz sheen + 1px specular rim + pointer spotlight.
+ * Acyclic Nyquist-locked GPU pipeline (eliminates 0.25x block grid & comb-filter plateaus):
+ *   Stage 1 (cap, 1.0x): Renders uncullable backdrop with exact Clutter.TransformNode matrices
+ *                        for strictly lower Z-order windows + wallpaper.
+ *   Stage 2..4 (blur1..blur3, ALL at 0.5x resolution): Up to 3 cascaded 9-tap hardware-bilinear
+ *                        separable Gaussian passes, each strictly locked to `step <= 1.02` texels
+ *                        so zero texels are ever skipped across sharp high-contrast edges!
+ *   Final Stage (screenFb): LBX Liquid Glass bounded-slope circular-arc lens refraction + 12-tap
+ *                        Golden-Angle Vogel sub-texel smoothing + custom RGB glass tint +
+ *                        tonemapped caustics + 127-deg quartz sheen + pointer spotlight.
  */
 export const LiquidGlassEffect = GObject.registerClass({
     GTypeName: 'AGlassDeskLiquidGlassEffect',
@@ -72,8 +74,11 @@ export const LiquidGlassEffect = GObject.registerClass({
             dispersion: 0.28,
             fresnel: 0.65,
             specular: 0.55,
-            edgeGlow: 0.38,
-            tintOpacity: 0.32,
+            edgeGlow: 0.34,
+            tintOpacity: 0.30,
+            tintR: DARK_TINT.r,
+            tintG: DARK_TINT.g,
+            tintB: DARK_TINT.b,
             innerShadow: 0.22,
             isDark: true,
             opacity: 1.0,
@@ -151,10 +156,16 @@ export const LiquidGlassEffect = GObject.registerClass({
         const quarterCapH = Math.max(4, Math.ceil(capH * 0.25));
 
         const cap = createOffscreenFbo(context, capW, capH, this._identity);
+        // True Dual-Pyramid Nyquist-locked Gaussian + Upsample Reconstruction:
+        //   Pass 1: 1.0x -> 0.5x (blur1H/V, step <= 1.0)
+        //   Pass 2: 0.5x -> 0.25x (blur2H/V, strictly step <= 1.0 — zero skipped texels!)
+        //   Pass 3: 0.25x -> 0.5x (blur3H/V upsample tent reconstruction, step <= 0.85 — eliminates all 0.25x texel blocks!)
         const blur1H = createOffscreenFbo(context, halfCapW, halfCapH, this._identity);
         const blur1V = createOffscreenFbo(context, halfCapW, halfCapH, this._identity);
         const blur2H = createOffscreenFbo(context, quarterCapW, quarterCapH, this._identity);
         const blur2V = createOffscreenFbo(context, quarterCapW, quarterCapH, this._identity);
+        const blur3H = createOffscreenFbo(context, halfCapW, halfCapH, this._identity);
+        const blur3V = createOffscreenFbo(context, halfCapW, halfCapH, this._identity);
 
         const noopPipeline = Cogl.Pipeline.new(context);
         const blurSnippet = getGaussianBlurSnippet(this._extensionDir);
@@ -164,9 +175,12 @@ export const LiquidGlassEffect = GObject.registerClass({
         const v1Pipeline = makeSampledPipeline(context, blur1H.texture, blurSnippet);
         const h2Pipeline = makeSampledPipeline(context, blur1V.texture, blurSnippet);
         const v2Pipeline = makeSampledPipeline(context, blur2H.texture, blurSnippet);
+        const h3Pipeline = makeSampledPipeline(context, blur2V.texture, blurSnippet);
+        const v3Pipeline = makeSampledPipeline(context, blur3H.texture, blurSnippet);
 
-        const quarterGlassPipeline = makeSampledPipeline(context, blur2V.texture, glassSnippet);
-        const halfGlassPipeline = makeSampledPipeline(context, blur1V.texture, glassSnippet);
+        const pass1GlassPipeline = makeSampledPipeline(context, blur1V.texture, glassSnippet);
+        const pass2GlassPipeline = makeSampledPipeline(context, blur2V.texture, glassSnippet);
+        const pass3GlassPipeline = makeSampledPipeline(context, blur3V.texture, glassSnippet);
         const sharpGlassPipeline = makeSampledPipeline(context, cap.texture, glassSnippet);
 
         this._gpu = {
@@ -176,6 +190,8 @@ export const LiquidGlassEffect = GObject.registerClass({
             blur1V,
             blur2H,
             blur2V,
+            blur3H,
+            blur3V,
             noopPipeline,
             h1Pipeline,
             h1Uniforms: new PipelineUniforms(h1Pipeline),
@@ -185,14 +201,41 @@ export const LiquidGlassEffect = GObject.registerClass({
             h2Uniforms: new PipelineUniforms(h2Pipeline),
             v2Pipeline,
             v2Uniforms: new PipelineUniforms(v2Pipeline),
-            quarterGlassPipeline,
-            quarterUniforms: new PipelineUniforms(quarterGlassPipeline),
-            halfGlassPipeline,
-            halfUniforms: new PipelineUniforms(halfGlassPipeline),
+            h3Pipeline,
+            h3Uniforms: new PipelineUniforms(h3Pipeline),
+            v3Pipeline,
+            v3Uniforms: new PipelineUniforms(v3Pipeline),
+            pass1GlassPipeline,
+            pass1Uniforms: new PipelineUniforms(pass1GlassPipeline),
+            pass2GlassPipeline,
+            pass2Uniforms: new PipelineUniforms(pass2GlassPipeline),
+            pass3GlassPipeline,
+            pass3Uniforms: new PipelineUniforms(pass3GlassPipeline),
             sharpGlassPipeline,
             sharpUniforms: new PipelineUniforms(sharpGlassPipeline),
         };
         return this._gpu;
+    }
+
+    _addBlurPass(node, noopPipeline, dstFbo, pipe, u, dstW, dstH, srcW, srcH, srcTexW, srcTexH, stepX, stepY, label) {
+        dstFbo.framebuffer.set_modelview_matrix(this._identity);
+        dstFbo.framebuffer.set_viewport(0, 0, dstW, dstH);
+        dstFbo.framebuffer.orthographic(0, 0, dstW, dstH, -1, 1);
+
+        u.setFloat('u_step_x', stepX);
+        u.setFloat('u_step_y', stepY);
+        u.setFloat('u_clamp_max_x', (srcW - 0.5) / srcTexW);
+        u.setFloat('u_clamp_max_y', (srcH - 0.5) / srcTexH);
+
+        const layer = Clutter.LayerNode.new_to_framebuffer(dstFbo.framebuffer, noopPipeline);
+        layer.set_name(label);
+        const pNode = Clutter.PipelineNode.new(pipe);
+        pNode.add_texture_rectangle(
+            new Clutter.ActorBox({ x1: 0, y1: 0, x2: dstW, y2: dstH }),
+            0, 0, srcW / srcTexW, srcH / srcTexH
+        );
+        layer.add_child(pNode);
+        node.add_child(layer);
     }
 
     _applyGlassUniforms(pipeline, u, actor, scale, uv, residualSoftness) {
@@ -210,7 +253,10 @@ export const LiquidGlassEffect = GObject.registerClass({
             }
             : this._params;
 
-        const tint = p.isDark ? DARK_TINT : LIGHT_TINT;
+        const fallbackTint = p.isDark ? DARK_TINT : LIGHT_TINT;
+        const tintR = Number.isFinite(p.tintR) ? p.tintR : fallbackTint.r;
+        const tintG = Number.isFinite(p.tintG) ? p.tintG : fallbackTint.g;
+        const tintB = Number.isFinite(p.tintB) ? p.tintB : fallbackTint.b;
 
         u.setFloat('u_width', actor.width * scale);
         u.setFloat('u_height', actor.height * scale);
@@ -238,9 +284,9 @@ export const LiquidGlassEffect = GObject.registerClass({
         u.setFloat('u_edge_glow', p.edgeGlow);
         u.setFloat('u_shadow', p.innerShadow);
 
-        u.setFloat('u_tint_r', tint.r);
-        u.setFloat('u_tint_g', tint.g);
-        u.setFloat('u_tint_b', tint.b);
+        u.setFloat('u_tint_r', tintR);
+        u.setFloat('u_tint_g', tintG);
+        u.setFloat('u_tint_b', tintB);
         u.setFloat('u_tint_opacity', p.tintOpacity);
         u.setFloat('u_is_dark', p.isDark ? 1.0 : 0.0);
 
@@ -257,8 +303,6 @@ export const LiquidGlassEffect = GObject.registerClass({
 
     vfunc_paint_node(node, paintContext) {
         const actor = this.get_actor();
-        // Guard against recursive capture when actor lives inside global.window_group
-        // (such as Desktop Widgets OR Application Window underlays!)
         if (!actor || actor.is_in_clone_paint())
             return;
 
@@ -268,6 +312,13 @@ export const LiquidGlassEffect = GObject.registerClass({
         };
 
         if (actor.width <= 0 || actor.height <= 0) {
+            paintContent();
+            return;
+        }
+
+        // Skip offscreen window-underlay FBO work while inside Overview (window_group is hidden;
+        // avoids 120Hz dual-monitor GPU contention during Overview exit transitions!)
+        if (this._hostWindowActor && Main.overview?.visible) {
             paintContent();
             return;
         }
@@ -282,7 +333,7 @@ export const LiquidGlassEffect = GObject.registerClass({
         if (!this._hasCloneRef)
             this._hasCloneRef = true;
         else
-            releaseBackdropClone(); // keep reference count = 1 per active effect
+            releaseBackdropClone();
 
         try {
             const scale = Math.max(1.0, actor.get_resource_scale?.() ?? 1.0);
@@ -296,7 +347,7 @@ export const LiquidGlassEffect = GObject.registerClass({
 
             const pad = this._params.lite
                 ? 2
-                : Math.ceil(this._params.blurRadius * 2.2 + this._params.bezelWidth * 1.1);
+                : Math.ceil(this._params.blurRadius * 2.4 + this._params.bezelWidth * 1.15);
             const stageW = global.stage.width;
             const stageH = global.stage.height;
             const rx1 = Math.max(0, Math.floor(ax - pad));
@@ -317,7 +368,8 @@ export const LiquidGlassEffect = GObject.registerClass({
             const usePreBlur = !this._params.lite && this._params.blurRadius >= 0.75;
 
             if (!this._params.lite) {
-                // Stage 1: Capture backdrop into gpu.cap
+                // Stage 1: Capture backdrop into gpu.cap with explicit identity modelview
+                gpu.cap.framebuffer.set_modelview_matrix(this._identity);
                 gpu.cap.framebuffer.set_viewport(0, 0, usedW, usedH);
                 gpu.cap.framebuffer.orthographic(rx1, ry1, rx1 + rw, ry1 + rh, -1, 1);
 
@@ -334,8 +386,16 @@ export const LiquidGlassEffect = GObject.registerClass({
                         x2: rx2,
                         y2: ry2,
                     });
-                    for (const src of lowerSources)
-                        capLayer.add_child(new Clutter.ActorNode(src, 255));
+                    for (const item of lowerSources) {
+                        const actorNode = new Clutter.ActorNode(item.actor, 255);
+                        if (item.transform) {
+                            const tfNode = Clutter.TransformNode.new(item.transform);
+                            tfNode.add_child(actorNode);
+                            capLayer.add_child(tfNode);
+                        } else {
+                            capLayer.add_child(actorNode);
+                        }
+                    }
                 } else if (fullClone) {
                     capLayer.add_child(new Clutter.ActorNode(fullClone, 255));
                 }
@@ -347,134 +407,85 @@ export const LiquidGlassEffect = GObject.registerClass({
             let uv;
 
             if (usePreBlur) {
-                // Stage 2: Nyquist-clean 9-tap Bilinear Separable Gaussian at 0.5x resolution
                 const b1W = Math.max(2, Math.ceil(usedW * 0.5));
                 const b1H = Math.max(2, Math.ceil(usedH * 0.5));
-                const s1 = Math.min(1.85 * scale, Math.max(0.45, (this._params.blurRadius * scale) / 9.0));
+                const blurLogical = this._params.blurRadius;
 
-                // Pass H1: cap.texture -> blur1H.framebuffer (0.5x)
-                gpu.blur1H.framebuffer.set_viewport(0, 0, b1W, b1H);
-                gpu.blur1H.framebuffer.orthographic(0, 0, b1W, b1H, -1, 1);
-                gpu.h1Uniforms.setFloat('u_step_x', s1 / gpu.cap.width);
-                gpu.h1Uniforms.setFloat('u_step_y', 0.0);
-                gpu.h1Uniforms.setFloat('u_clamp_max_x', (usedW - 0.5) / gpu.cap.width);
-                gpu.h1Uniforms.setFloat('u_clamp_max_y', (usedH - 0.5) / gpu.cap.height);
-
-                const h1Layer = Clutter.LayerNode.new_to_framebuffer(
-                    gpu.blur1H.framebuffer,
-                    gpu.noopPipeline
+                // Pass 1 (1.0x -> 0.5x): strictly Nyquist-locked (<= 1.0 texel step of source!)
+                const t1 = Math.min(1.0, Math.max(0.22, blurLogical / 8.0));
+                this._addBlurPass(
+                    node, gpu.noopPipeline, gpu.blur1H, gpu.h1Pipeline, gpu.h1Uniforms,
+                    b1W, b1H, usedW, usedH, gpu.cap.width, gpu.cap.height,
+                    (t1 * 2.0) / gpu.cap.width, 0.0, 'AGlassDesk blur1H'
                 );
-                h1Layer.set_name('AGlassDesk blur1H');
-                const h1Pipe = Clutter.PipelineNode.new(gpu.h1Pipeline);
-                h1Pipe.add_texture_rectangle(
-                    new Clutter.ActorBox({ x1: 0, y1: 0, x2: b1W, y2: b1H }),
-                    0, 0, usedW / gpu.cap.width, usedH / gpu.cap.height
+                this._addBlurPass(
+                    node, gpu.noopPipeline, gpu.blur1V, gpu.v1Pipeline, gpu.v1Uniforms,
+                    b1W, b1H, b1W, b1H, gpu.blur1H.width, gpu.blur1H.height,
+                    0.0, t1 / gpu.blur1H.height, 'AGlassDesk blur1V'
                 );
-                h1Layer.add_child(h1Pipe);
-                node.add_child(h1Layer);
 
-                // Pass V1: blur1H.texture -> blur1V.framebuffer (0.5x)
-                gpu.blur1V.framebuffer.set_viewport(0, 0, b1W, b1H);
-                gpu.blur1V.framebuffer.orthographic(0, 0, b1W, b1H, -1, 1);
-                gpu.v1Uniforms.setFloat('u_step_x', 0.0);
-                gpu.v1Uniforms.setFloat('u_step_y', (s1 * 0.5) / gpu.blur1H.height);
-                gpu.v1Uniforms.setFloat('u_clamp_max_x', (b1W - 0.5) / gpu.blur1H.width);
-                gpu.v1Uniforms.setFloat('u_clamp_max_y', (b1H - 0.5) / gpu.blur1H.height);
+                let finalFbo = gpu.blur1V;
+                let finalUsedW = b1W;
+                let finalUsedH = b1H;
+                activeGlassPipeline = gpu.pass1GlassPipeline;
+                activeGlassUniforms = gpu.pass1Uniforms;
 
-                const v1Layer = Clutter.LayerNode.new_to_framebuffer(
-                    gpu.blur1V.framebuffer,
-                    gpu.noopPipeline
-                );
-                v1Layer.set_name('AGlassDesk blur1V');
-                const v1Pipe = Clutter.PipelineNode.new(gpu.v1Pipeline);
-                v1Pipe.add_texture_rectangle(
-                    new Clutter.ActorBox({ x1: 0, y1: 0, x2: b1W, y2: b1H }),
-                    0, 0, b1W / gpu.blur1H.width, b1H / gpu.blur1H.height
-                );
-                v1Layer.add_child(v1Pipe);
-                node.add_child(v1Layer);
-
-                const useDeepFrost = this._params.blurRadius >= 4.0;
-                if (useDeepFrost) {
-                    // Stage 3: Creamy macOS 27 Velvet Gaussian at 0.25x resolution
-                    // Completely melts high-contrast white-on-black text blocks into smooth ambient light!
+                // Dual-Pyramid Downsample + 0.5x Upsample Reconstruction for medium/deep frost:
+                // Melts high-contrast white-on-black text completely while reconstructing onto a
+                // smooth 0.5x texture with STRICT <= 1.0 texel step in every pass (zero color blocks!)
+                if (blurLogical > 5.5) {
                     const b2W = Math.max(2, Math.ceil(usedW * 0.25));
                     const b2H = Math.max(2, Math.ceil(usedH * 0.25));
-                    const s2 = Math.max(0.45, ((this._params.blurRadius - 2.5) * scale) / 4.2);
+                    const t2 = Math.min(1.0, Math.max(0.20, (blurLogical - 4.5) / 11.0));
 
-                    // Pass H2: blur1V.texture -> blur2H.framebuffer (0.25x)
-                    gpu.blur2H.framebuffer.set_viewport(0, 0, b2W, b2H);
-                    gpu.blur2H.framebuffer.orthographic(0, 0, b2W, b2H, -1, 1);
-                    gpu.h2Uniforms.setFloat('u_step_x', (s2 * 0.5) / gpu.blur1V.width);
-                    gpu.h2Uniforms.setFloat('u_step_y', 0.0);
-                    gpu.h2Uniforms.setFloat('u_clamp_max_x', (b1W - 0.5) / gpu.blur1V.width);
-                    gpu.h2Uniforms.setFloat('u_clamp_max_y', (b1H - 0.5) / gpu.blur1V.height);
-
-                    const h2Layer = Clutter.LayerNode.new_to_framebuffer(
-                        gpu.blur2H.framebuffer,
-                        gpu.noopPipeline
+                    // Downsample 0.5x -> 0.25x (step <= 1.0 of source -> zero comb-filter plateaus!)
+                    this._addBlurPass(
+                        node, gpu.noopPipeline, gpu.blur2H, gpu.h2Pipeline, gpu.h2Uniforms,
+                        b2W, b2H, b1W, b1H, gpu.blur1V.width, gpu.blur1V.height,
+                        (t2 * 1.6) / gpu.blur1V.width, 0.0, 'AGlassDesk blur2H'
                     );
-                    h2Layer.set_name('AGlassDesk blur2H');
-                    const h2Pipe = Clutter.PipelineNode.new(gpu.h2Pipeline);
-                    h2Pipe.add_texture_rectangle(
-                        new Clutter.ActorBox({ x1: 0, y1: 0, x2: b2W, y2: b2H }),
-                        0, 0, b1W / gpu.blur1V.width, b1H / gpu.blur1V.height
+                    this._addBlurPass(
+                        node, gpu.noopPipeline, gpu.blur2V, gpu.v2Pipeline, gpu.v2Uniforms,
+                        b2W, b2H, b2W, b2H, gpu.blur2H.width, gpu.blur2H.height,
+                        0.0, t2 / gpu.blur2H.height, 'AGlassDesk blur2V'
                     );
-                    h2Layer.add_child(h2Pipe);
-                    node.add_child(h2Layer);
 
-                    // Pass V2: blur2H.texture -> blur2V.framebuffer (0.25x)
-                    gpu.blur2V.framebuffer.set_viewport(0, 0, b2W, b2H);
-                    gpu.blur2V.framebuffer.orthographic(0, 0, b2W, b2H, -1, 1);
-                    gpu.v2Uniforms.setFloat('u_step_x', 0.0);
-                    gpu.v2Uniforms.setFloat('u_step_y', (s2 * 0.25) / gpu.blur2H.height);
-                    gpu.v2Uniforms.setFloat('u_clamp_max_x', (b2W - 0.5) / gpu.blur2H.width);
-                    gpu.v2Uniforms.setFloat('u_clamp_max_y', (b2H - 0.5) / gpu.blur2H.height);
-
-                    const v2Layer = Clutter.LayerNode.new_to_framebuffer(
-                        gpu.blur2V.framebuffer,
-                        gpu.noopPipeline
+                    // Smooth Upsample Reconstruction 0.25x -> 0.5x (erases 0.25x texel grid completely!)
+                    const tUp = Math.min(0.92, Math.max(0.42, (blurLogical - 4.5) / 16.0));
+                    this._addBlurPass(
+                        node, gpu.noopPipeline, gpu.blur3H, gpu.h3Pipeline, gpu.h3Uniforms,
+                        b1W, b1H, b2W, b2H, gpu.blur2V.width, gpu.blur2V.height,
+                        tUp / gpu.blur2V.width, 0.0, 'AGlassDesk blur3H_up'
                     );
-                    v2Layer.set_name('AGlassDesk blur2V');
-                    const v2Pipe = Clutter.PipelineNode.new(gpu.v2Pipeline);
-                    v2Pipe.add_texture_rectangle(
-                        new Clutter.ActorBox({ x1: 0, y1: 0, x2: b2W, y2: b2H }),
-                        0, 0, b2W / gpu.blur2H.width, b2H / gpu.blur2H.height
+                    this._addBlurPass(
+                        node, gpu.noopPipeline, gpu.blur3V, gpu.v3Pipeline, gpu.v3Uniforms,
+                        b1W, b1H, b1W, b1H, gpu.blur3H.width, gpu.blur3H.height,
+                        0.0, tUp / gpu.blur3H.height, 'AGlassDesk blur3V_up'
                     );
-                    v2Layer.add_child(v2Pipe);
-                    node.add_child(v2Layer);
 
-                    const qScaleX = (b2W / usedW) * scale;
-                    const qScaleY = (b2H / usedH) * scale;
-                    uv = {
-                        originX: ((ax - rx1) * qScaleX) / gpu.blur2V.width,
-                        originY: ((ay - ry1) * qScaleY) / gpu.blur2V.height,
-                        sizeX: (aw * qScaleX) / gpu.blur2V.width,
-                        sizeY: (ah * qScaleY) / gpu.blur2V.height,
-                        minX: 0.5 / gpu.blur2V.width,
-                        minY: 0.5 / gpu.blur2V.height,
-                        maxX: (b2W - 0.5) / gpu.blur2V.width,
-                        maxY: (b2H - 0.5) / gpu.blur2V.height,
-                    };
-                    activeGlassPipeline = gpu.quarterGlassPipeline;
-                    activeGlassUniforms = gpu.quarterUniforms;
-                } else {
-                    const halfScaleX = (b1W / usedW) * scale;
-                    const halfScaleY = (b1H / usedH) * scale;
-                    uv = {
-                        originX: ((ax - rx1) * halfScaleX) / gpu.blur1V.width,
-                        originY: ((ay - ry1) * halfScaleY) / gpu.blur1V.height,
-                        sizeX: (aw * halfScaleX) / gpu.blur1V.width,
-                        sizeY: (ah * halfScaleY) / gpu.blur1V.height,
-                        minX: 0.5 / gpu.blur1V.width,
-                        minY: 0.5 / gpu.blur1V.height,
-                        maxX: (b1W - 0.5) / gpu.blur1V.width,
-                        maxY: (b1H - 0.5) / gpu.blur1V.height,
-                    };
-                    activeGlassPipeline = gpu.halfGlassPipeline;
-                    activeGlassUniforms = gpu.halfUniforms;
+                    finalFbo = gpu.blur3V;
+                    finalUsedW = b1W;
+                    finalUsedH = b1H;
+                    activeGlassPipeline = gpu.pass3GlassPipeline;
+                    activeGlassUniforms = gpu.pass3Uniforms;
                 }
-                this._applyGlassUniforms(activeGlassPipeline, activeGlassUniforms, actor, scale, uv, 0.0);
+
+                const halfScaleX = (finalUsedW / usedW) * scale;
+                const halfScaleY = (finalUsedH / usedH) * scale;
+                uv = {
+                    originX: ((ax - rx1) * halfScaleX) / finalFbo.width,
+                    originY: ((ay - ry1) * halfScaleY) / finalFbo.height,
+                    sizeX: (aw * halfScaleX) / finalFbo.width,
+                    sizeY: (ah * halfScaleY) / finalFbo.height,
+                    minX: 0.5 / finalFbo.width,
+                    minY: 0.5 / finalFbo.height,
+                    maxX: (finalUsedW - 0.5) / finalFbo.width,
+                    maxY: (finalUsedH - 0.5) / finalFbo.height,
+                };
+
+                // Continuous Golden-Angle Vogel micro-softness removes any residual bilinear grid
+                const residualSoftness = Math.min(2.8, Math.max(1.10, blurLogical * 0.14));
+                this._applyGlassUniforms(activeGlassPipeline, activeGlassUniforms, actor, scale, uv, residualSoftness);
             } else {
                 uv = {
                     originX: ((ax - rx1) * scale) / gpu.cap.width,

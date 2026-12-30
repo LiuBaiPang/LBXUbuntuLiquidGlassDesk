@@ -5,12 +5,16 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 /**
  * Uncullable offscreen clone pool for Liquid Glass backdrop capture.
  *
- * 1. For GNOME Shell chrome (Panel, Dock, Control Center, Menus, Banners):
- *    `_fullClone` clones `global.window_group` (wallpaper + all windows).
- * 2. For Application Window underlays (Settings sidebar, Files sidebar, Terminal header):
- *    `collectBelowWindowClones(hostWindowActor, region)` returns `[wallpaperClone, ...lowerWinClones]`
- *    strictly BELOW `hostWindowActor` in Z-order, so the window refracts the wallpaper and
- *    any windows behind it without ever sampling itself!
+ * 1. For GNOME Shell chrome (Panel, Dock, Control Center, Menus, Banners, Widgets):
+ *    `_fullClone` clones `global.window_group` (wallpaper + all windows; `window_group` is at
+ *    stage (0, 0) and pushes `ClutterTransformNode` for each child window automatically).
+ * 2. For Application Window underlays (Settings sidebar, Files sidebar, Terminal header, Prefs):
+ *    `collectWindowBackdropClones(hostWindowActor, region)` returns `{ actor, transform }` pairs
+ *    for the wallpaper and all windows strictly BELOW `hostWindowActor` in Z-order.
+ *    IMPORTANT (v1.3.0 fix): `Clutter.ActorNode(clone)` invokes `clutter_actor_continue_paint`,
+ *    which does NOT apply `clone.x / clone.y`. Passing `winActor.get_transform()` for wrapping in
+ *    `Clutter.TransformNode.new(transform)` ensures 1:1 subpixel stage alignment on single-monitor,
+ *    multi-monitor, and fractional Wayland scaling!
  */
 const SilentClone = GObject.registerClass(
 class AGlassDeskSilentClone extends Clutter.Clone {});
@@ -73,6 +77,8 @@ function _getOrCreateWindowClone(winActor) {
         const clone = new SilentClone({
             source: winActor,
             reactive: false,
+            x: 0,
+            y: 0,
         });
         _poolContainer.add_child(clone);
         const destroyId = winActor.connect('destroy', () => {
@@ -86,7 +92,9 @@ function _getOrCreateWindowClone(winActor) {
         entry = { clone, destroyId };
         _windowClones.set(winActor, entry);
     }
-    entry.clone.set_position(winActor.x, winActor.y);
+    // Keep clone at local (0, 0) matching source dimensions; world placement is applied
+    // explicitly via Clutter.TransformNode.new(winActor.get_transform()) during capture!
+    entry.clone.set_position(0, 0);
     entry.clone.set_size(winActor.width, winActor.height);
     return entry.clone;
 }
@@ -98,14 +106,14 @@ export function acquireBackdropClone() {
 }
 
 /**
- * Collect uncullable clone actors for everything visually behind `hostWindowActor`
- * within `region = { x1, y1, x2, y2 }` in bottom-to-top Z-order.
+ * Collect uncullable `{ actor, transform }` capture nodes for everything visually behind
+ * `hostWindowActor` within `region = { x1, y1, x2, y2 }` in bottom-to-top Z-order.
  */
 export function collectWindowBackdropClones(hostWindowActor, region) {
     _ensurePool();
     const sources = [];
     if (_wallpaperClone)
-        sources.push(_wallpaperClone);
+        sources.push({ actor: _wallpaperClone, transform: null });
 
     const children = global.window_group?.get_children() ?? [];
     for (const child of children) {
@@ -118,20 +126,24 @@ export function collectWindowBackdropClones(hostWindowActor, region) {
         if (typeof child.is_destroyed === 'function' && child.is_destroyed())
             continue;
 
-        // Quick bounding-box overlap test so off-region windows aren't painted
-        const wx1 = child.x;
-        const wy1 = child.y;
-        const wx2 = wx1 + child.width;
-        const wy2 = wy1 + child.height;
+        // World-space bounding box overlap test
+        const [tx, ty] = child.get_transformed_position();
+        const [tw, th] = child.get_transformed_size();
+        const wx1 = Number.isFinite(tx) ? tx : child.x;
+        const wy1 = Number.isFinite(ty) ? ty : child.y;
+        const wx2 = wx1 + (Number.isFinite(tw) && tw > 0 ? tw : child.width);
+        const wy2 = wy1 + (Number.isFinite(th) && th > 0 ? th : child.height);
         if (wx2 <= region.x1 || wx1 >= region.x2 || wy2 <= region.y1 || wy1 >= region.y2)
             continue;
 
-        // Skip desktop-type windows (e.g. DING icons window if desired, or keep if normal)
         const metaWin = child.meta_window;
         if (metaWin && metaWin.is_hidden?.())
             continue;
 
-        sources.push(_getOrCreateWindowClone(child));
+        sources.push({
+            actor: _getOrCreateWindowClone(child),
+            transform: child.get_transform(),
+        });
     }
     return sources;
 }

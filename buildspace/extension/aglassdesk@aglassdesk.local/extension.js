@@ -2,6 +2,7 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import { runDebugShots } from './lib/debugShots.js';
 import { syncGtkWindowGlassCss } from './lib/gtkGlassSync.js';
+import { ImePositionFixer } from './lib/imePositionFixer.js';
 import { SettingsIntegration } from './lib/settingsIntegration.js';
 import { SurfaceManager } from './lib/surfaceManager.js';
 import { ThemeManager } from './lib/themeManager.js';
@@ -39,6 +40,8 @@ const THEME_KEYS = new Set([
 const GTK_GLASS_KEYS = new Set([
     'appearance-mode',
     'window-sidebar-opacity',
+    'dark-tint-color',
+    'light-tint-color',
 ]);
 
 export default class AGlassDeskExtension extends Extension {
@@ -73,6 +76,8 @@ export default class AGlassDeskExtension extends Extension {
             (actor, isAnimating) => this._surfaceManager?.windowGlassManager?.notifyAnimating(actor, isAnimating)
         );
 
+        this._imeFixer = new ImePositionFixer();
+
         this._settingsChangedId = this._settings.connect('changed', (_settings, key) => {
             if (THEME_KEYS.has(key))
                 this._themeManager.apply();
@@ -95,8 +100,9 @@ export default class AGlassDeskExtension extends Extension {
         this._surfaceManager.updateAllParams();
         this._settingsIntegration.enable();
         this._windowAnimations.enable();
+        this._imeFixer.enable();
 
-        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass v1.2.0 active)');
+        console.log('AGlassDesk: enabled (GNOME Shell 46 Liquid Glass v1.3.0 active)');
         runDebugShots().catch(e => console.error(`AGlassDesk-debug: ${e}`));
     }
 
@@ -106,6 +112,8 @@ export default class AGlassDeskExtension extends Extension {
         syncGtkWindowGlassCss({
             isDark: this._themeManager.isDarkMode(),
             sidebarOpacity: this._settings.get_double('window-sidebar-opacity'),
+            darkTintHex: this._settings.get_string('dark-tint-color'),
+            lightTintHex: this._settings.get_string('light-tint-color'),
         });
     }
 
@@ -114,6 +122,9 @@ export default class AGlassDeskExtension extends Extension {
             this._settings.disconnect(this._settingsChangedId);
             this._settingsChangedId = 0;
         }
+
+        this._imeFixer?.disable();
+        this._imeFixer = null;
 
         this._windowAnimations?.disable();
         this._windowAnimations = null;
