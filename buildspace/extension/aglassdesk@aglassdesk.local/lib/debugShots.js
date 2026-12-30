@@ -449,9 +449,70 @@ export async function runDebugShots() {
         // Capture Mountain Peak hover wave on central Dock icon!
         enhancer.simulateHoverOnIndex(0.45);
         await sleep(250);
+        if (dockEntry?.dash?._background) {
+            const [bgX] = dockEntry.dash._background.get_transformed_position();
+            const [bgW] = dockEntry.dash._background.get_transformed_size();
+            const row = enhancer._collectOrderedRow(dockEntry).filter(it => !it.isSeparator);
+            if (row.length >= 2) {
+                const [fx] = row[0].visual.get_transformed_position();
+                const [lx] = row[row.length - 1].visual.get_transformed_position();
+                const [lw] = row[row.length - 1].visual.get_transformed_size();
+                if (fx < bgX - 2.0 || (lx + lw) > (bgX + bgW + 2.0)) {
+                    console.error(
+                        `AGlassDesk-assert: Outer Dock icons overflowed capsule! ` +
+                        `bg=[${bgX.toFixed(1)}..${(bgX + bgW).toFixed(1)}] icons=[${fx.toFixed(1)}..${(lx + lw).toFixed(1)}]`
+                    );
+                } else {
+                    console.log(
+                        `AGlassDesk-debug: Dock horizontal capsule widening verified ` +
+                        `(bg=[${bgX.toFixed(1)}..${(bgX + bgW).toFixed(1)}], icons=[${fx.toFixed(1)}..${(lx + lw).toFixed(1)}])`
+                    );
+                }
+            }
+        }
         await shot(dir, '11-dock-mountain-peak');
         enhancer.clearSimulatedHover();
         await sleep(250);
+
+        // Regression test (v1.3.5): Fast 1-frame mouse exit right through the gap BETWEEN two Dock
+        // icons onto an application window (where Mutter Wayland routes wl_pointer directly to the
+        // client surface without stage MOTION events). Must shrink smoothly back to env === 0.0!
+        if (dockEntry?.dash?._background) {
+            const seat = Clutter.get_default_backend?.()?.get_default_seat?.();
+            const row = enhancer._collectOrderedRow(dockEntry).filter(it => !it.isSeparator);
+            const [, bgY] = dockEntry.dash._background.get_transformed_position();
+            const [, bgH] = dockEntry.dash._background.get_transformed_size();
+            if (seat?.warp_pointer && row.length >= 5) {
+                const gapX = Math.round(0.5 * (row[2].restCenterX + row[3].restCenterX));
+                const inY = Math.round(bgY + 0.5 * bgH);
+                seat.warp_pointer(gapX, inY);
+                enhancer._refreshLivePointer();
+                enhancer._updateTargetsAndEnsureTick();
+                await sleep(240); // Let Mountain Peak reach full steady-state env ~ 1.0
+
+                // Teleport hardware pointer 280px straight upward in a single frame WITHOUT calling
+                // any DockEnhancer notification method — simulating pure Wayland client handoff!
+                seat.warp_pointer(gapX, Math.max(20, Math.round(bgY - 280)));
+                await sleep(380);
+
+                let maxScale = 1.0;
+                for (const it of enhancer._collectOrderedRow(dockEntry)) {
+                    if (it.visual)
+                        maxScale = Math.max(maxScale, it.visual.scale_x, it.visual.scale_y);
+                }
+                if (dockEntry.env > 0.01 || maxScale > 1.01) {
+                    console.error(
+                        `AGlassDesk-assert: Dock stuck magnified after fast inter-icon exit! ` +
+                        `env=${dockEntry.env.toFixed(3)} maxScale=${maxScale.toFixed(3)}`
+                    );
+                } else {
+                    console.log(
+                        `AGlassDesk-debug: Fast inter-icon mouse exit shrink-back verified ` +
+                        `(env=${dockEntry.env.toFixed(3)}, maxScale=${maxScale.toFixed(3)}, tickId=${enhancer._tickId})`
+                    );
+                }
+            }
+        }
 
         // Capture Tall Dock (dock-base-size = 76px) with 10 apps
         enhancer._settings.set_int('dock-base-size', 76);

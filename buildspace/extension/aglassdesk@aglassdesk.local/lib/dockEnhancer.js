@@ -346,7 +346,7 @@ export class DockEnhancer {
             fadeEffect.enabled = false;
 
         const savedBgAlign = dash._background.x_align;
-        dash._background.x_align = Clutter.ActorAlign.CENTER;
+        dash._background.x_align = Clutter.ActorAlign.FILL;
 
         let widthConstraint = null;
         const sizerBox = dash._background.get_first_child?.();
@@ -378,6 +378,8 @@ export class DockEnhancer {
             widthConstraint,
             bgPadH: 10,
             lastExtraW: 0,
+            lastTargetBgW: -1,
+            hoverCleared: true,
             pickSuppressed: false,
             origInitIconSize: dash._initializeIconSize,
             effectiveSize: baseSize,
@@ -464,6 +466,7 @@ export class DockEnhancer {
                 if (dash._scrollView)
                     dash._scrollView.style = null;
                 if (dash._background) {
+                    dash._background.set_width(-1);
                     dash._background.min_width = -1;
                     dash._background.style = null;
                     dash._background.x_align = entry.savedBgAlign;
@@ -641,6 +644,10 @@ export class DockEnhancer {
             if (act)
                 act.set_height(-1);
         }
+        if (dash._background)
+            dash._background.set_width(-1);
+        entry.lastExtraW = 0;
+        entry.lastTargetBgW = -1;
 
         // Proportional capsule & symmetric tile paddings:
         // Zero `.dash-background` margin-bottom (`margin: 0px; padding: 0px;`) so `dash._background`
@@ -802,12 +809,69 @@ export class DockEnhancer {
         const bg = entry.dash?._background;
         if (!bg)
             return;
-        if (!entry.widthConstraint && entry.lastExtraW > 0) {
-            const dcW = entry.dash._dashContainer?.width ?? 0;
-            const minW = Math.max(0, Math.round(dcW + entry.lastExtraW));
-            bg.style = `margin: 0px; padding: 0px; min-width: ${minW}px;`;
-        } else {
-            bg.style = 'margin: 0px; padding: 0px;';
+        bg.style = 'margin: 0px; padding: 0px;';
+    }
+
+    /**
+     * Reads live hardware pointer coordinates directly from the Clutter/Wayland seat.
+     * Essential on Mutter 46 Wayland where flicking rapidly across an inter-icon gap onto a
+     * client surface (`MetaSurfaceActorWayland`) routes subsequent motion directly to `wl_pointer`
+     * without emitting `Clutter.EventType.MOTION` on `global.stage`.
+     */
+    _refreshLivePointer() {
+        if (this._simulatedHover)
+            return false;
+        if (typeof global.get_pointer === 'function') {
+            const [gx, gy] = global.get_pointer();
+            if (Number.isFinite(gx) && Number.isFinite(gy)) {
+                this._pointerX = gx;
+                this._pointerY = gy;
+                this._pointerInsideStage = true;
+                if (!Number.isFinite(this._smoothX) || this._smoothX < -5000)
+                    this._smoothX = gx;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Cancels pending ubuntu-dock tooltip/scroll timers and hides any lingering app-name tooltip
+     * pill or button `:hover` pseudo-class immediately when the cursor exits the Dock bounds.
+     */
+    _clearDockHoverArtifacts(entry) {
+        const dash = entry?.dash;
+        if (!dash)
+            return;
+        if (dash._showLabelTimeoutId) {
+            GLib.source_remove(dash._showLabelTimeoutId);
+            dash._showLabelTimeoutId = 0;
+        }
+        if (dash._ensureActorVisibilityTimeoutId) {
+            GLib.source_remove(dash._ensureActorVisibilityTimeoutId);
+            dash._ensureActorVisibilityTimeoutId = 0;
+        }
+        for (const child of dash._box?.get_children?.() ?? []) {
+            try {
+                child.hideLabel?.();
+                if (child.child?.hover) {
+                    if (typeof child.child.set_hover === 'function')
+                        child.child.set_hover(false);
+                    child.child.sync_hover?.();
+                }
+            } catch {
+                // Ignore
+            }
+        }
+        try {
+            dash._showAppsIcon?.hideLabel?.();
+            if (dash._showAppsIcon?.child?.hover) {
+                if (typeof dash._showAppsIcon.child.set_hover === 'function')
+                    dash._showAppsIcon.child.set_hover(false);
+                dash._showAppsIcon.child.sync_hover?.();
+            }
+        } catch {
+            // Ignore
         }
     }
 
@@ -876,7 +940,9 @@ export class DockEnhancer {
 
             const etype = event.type();
             if (etype === Clutter.EventType.MOTION ||
-                etype === Clutter.EventType.ENTER) {
+                etype === Clutter.EventType.ENTER ||
+                etype === Clutter.EventType.BUTTON_RELEASE ||
+                etype === Clutter.EventType.SCROLL) {
                 const [mx, my] = event.get_coords();
                 this._pointerX = mx;
                 this._pointerY = my;
@@ -885,6 +951,26 @@ export class DockEnhancer {
                     this._smoothX = mx;
                 this._syncAllPickPassThrough();
                 this._updateTargetsAndEnsureTick();
+            } else if (etype === Clutter.EventType.LEAVE) {
+                if (event.get_related?.() === null) {
+                    this._pointerInsideStage = false;
+                    for (const entry of this._dockEntries.values()) {
+                        entry.targetEnv = 0.0;
+                        this._clearDockHoverArtifacts(entry);
+                    }
+                    this._ensureTick();
+                } else {
+                    const [mx, my] = event.get_coords();
+                    if (Number.isFinite(mx) && Number.isFinite(my)) {
+                        this._pointerX = mx;
+                        this._pointerY = my;
+                        this._pointerInsideStage = true;
+                    } else {
+                        this._refreshLivePointer();
+                    }
+                    this._syncAllPickPassThrough();
+                    this._updateTargetsAndEnsureTick();
+                }
             } else if (etype === Clutter.EventType.BUTTON_PRESS ||
                        etype === Clutter.EventType.TOUCH_BEGIN) {
                 const [mx, my] = event.get_coords();
@@ -900,17 +986,12 @@ export class DockEnhancer {
                     const [, bgY] = bg.get_transformed_position();
                     if (Number.isFinite(bgY) && my < bgY - 1.0) {
                         this._setDockPickSuppressed(entry, true);
+                        this._clearDockHoverArtifacts(entry);
                         entry.env = 0.0;
                         entry.targetEnv = 0.0;
                         this._resetMagnification(entry);
                     }
                 }
-            } else if (etype === Clutter.EventType.LEAVE &&
-                       event.get_related?.() === null) {
-                this._pointerInsideStage = false;
-                for (const entry of this._dockEntries.values())
-                    entry.targetEnv = 0.0;
-                this._ensureTick();
             }
             return Clutter.EVENT_PROPAGATE;
         });
@@ -1017,14 +1098,15 @@ export class DockEnhancer {
         const rowLeft = firstItem.restCenterX - firstItem.baseW * 0.55 - padH;
         const rowRight = lastItem.restCenterX + lastItem.baseW * 0.55 + padH;
 
-        // Strictly bound the vertical trigger top to `bgY` (the fixed top rim of the resting Dock
-        // capsule) with only a 3px anti-jitter feather — NEVER expand upward into `workArea`!
+        // Strictly bound the active trigger box to the resting Dock capsule `[rowLeft, rowRight] x [bgY, bgY + bgH]`
+        // with tight anti-jitter feathers so exiting upward (including between two icons!), downward,
+        // or sideways immediately drives targetEnv -> 0.0.
         const activeTop = bgY;
-        const activeBottom = bgY + bgH + 22;
+        const activeBottom = bgY + bgH + 2.0;
 
-        const featherX = 28.0;
+        const featherX = 12.0;
         const featherTop = 3.0;
-        const featherBottom = 24.0;
+        const featherBottom = 4.0;
 
         const outX = Math.max(0.0, rowLeft - this._pointerX, this._pointerX - rowRight);
         if (outX >= featherX)
@@ -1074,7 +1156,13 @@ export class DockEnhancer {
                 this._tickId = 0;
                 return GLib.SOURCE_REMOVE;
             }
-            const keepGoing = this._stepAnimation();
+            let keepGoing = false;
+            try {
+                keepGoing = this._stepAnimation();
+            } catch (e) {
+                console.warn(`AGlassDesk DockEnhancer tick error: ${e}`);
+                keepGoing = false;
+            }
             if (!keepGoing) {
                 this._tickId = 0;
                 return GLib.SOURCE_REMOVE;
@@ -1094,6 +1182,8 @@ export class DockEnhancer {
         if (this._simulatedHover)
             return false;
 
+        this._refreshLivePointer();
+
         // Smooth pointer X tracking eliminates high-DPI subpixel mouse jitter while staying ultra-responsive
         if (Number.isFinite(this._pointerX)) {
             const dx = this._pointerX - this._smoothX;
@@ -1105,24 +1195,45 @@ export class DockEnhancer {
         let anyActive = false;
         for (const entry of this._dockEntries.values()) {
             const items = this._collectOrderedRow(entry);
+            const prevTarget = entry.targetEnv;
             entry.targetEnv = this._computeTargetEnvelope(entry, items);
 
-            const diff = entry.targetEnv - entry.env;
-            const rate = diff >= 0 ? 0.34 : 0.28;
-            entry.env += diff * rate;
+            if (entry.targetEnv === 0.0 && (prevTarget > 0.0 || entry.env > 0.001) && !entry.hoverCleared) {
+                entry.hoverCleared = true;
+                this._clearDockHoverArtifacts(entry);
+            } else if (entry.targetEnv > 0.0) {
+                entry.hoverCleared = false;
+            }
 
             if (entry.targetEnv === 0.0 && entry.env < 0.003) {
-                entry.env = 0.0;
-                this._resetMagnification(entry);
+                if (entry.env !== 0.0 || entry.lastExtraW !== 0 || entry.lastTargetBgW !== -1) {
+                    entry.env = 0.0;
+                    this._resetMagnification(entry);
+                }
                 continue;
             }
 
-            this._applyWaveToItems(entry, items, this._smoothX, entry.env);
-
             const xSettled = Math.abs(this._pointerX - this._smoothX) < 0.35;
             const envSettled = Math.abs(entry.targetEnv - entry.env) < 0.003;
-            if (!xSettled || !envSettled)
-                anyActive = true;
+
+            if (!xSettled || !envSettled) {
+                const diff = entry.targetEnv - entry.env;
+                const rate = diff >= 0 ? 0.34 : 0.30;
+                entry.env += diff * rate;
+
+                if (entry.targetEnv === 0.0 && entry.env < 0.003) {
+                    entry.env = 0.0;
+                    this._resetMagnification(entry);
+                    continue;
+                }
+
+                this._applyWaveToItems(entry, items, this._smoothX, entry.env);
+            }
+
+            // Keep lightweight `global.get_pointer()` check alive whenever `entry.env > 0`
+            // (0 GPU/relayout work while stationary; guarantees immediate shrink-back even when
+            // Wayland routes rapid exit motion directly to a client surface without stage MOTION).
+            anyActive = true;
         }
 
         this._syncAllPickPassThrough();
@@ -1172,6 +1283,17 @@ export class DockEnhancer {
             totalExtraW += extraW;
         }
 
+        const dcW = entry.dash._dashContainer?.width ?? 0;
+        if (entry.dash._maxWidth > 0 && dcW > 0 && totalExtraW > 0.001) {
+            const maxAllowedExtra = Math.max(0.0, entry.dash._maxWidth - dcW);
+            if (totalExtraW > maxAllowedExtra) {
+                const fitFactor = maxAllowedExtra / totalExtraW;
+                for (let i = 0; i < extraWidths.length; i++)
+                    extraWidths[i] *= fitFactor;
+                totalExtraW = maxAllowedExtra;
+            }
+        }
+
         let cumBefore = 0.0;
         for (let i = 0; i < items.length; i++) {
             const { actor, visual, isSeparator } = items[i];
@@ -1207,14 +1329,19 @@ export class DockEnhancer {
         if (fade && fade.enabled)
             fade.enabled = false;
 
-        // Widen ONLY horizontal capsule width via sizerBox BindConstraint (height stays 100% locked!)
+        // Widen ONLY horizontal capsule width explicitly on `dash._background` (height stays 100% locked!).
+        // `Clutter.BindConstraint.offset` on `sizerBox` only modifies post-layout child allocation without
+        // increasing `dash._background`'s preferred width in `DockDash`'s `Clutter.BinLayout`.
         const roundedExtra = Math.round(totalExtraW);
-        if (entry.lastExtraW !== roundedExtra) {
+        const targetBgW = (roundedExtra > 0 && dcW > 0) ? Math.round(dcW + roundedExtra) : -1;
+        if (entry.lastExtraW !== roundedExtra || entry.lastTargetBgW !== targetBgW) {
             entry.lastExtraW = roundedExtra;
+            entry.lastTargetBgW = targetBgW;
             if (entry.widthConstraint)
                 entry.widthConstraint.offset = roundedExtra;
-            else
-                this._syncBackgroundStyle(entry);
+            if (entry.dash._background)
+                entry.dash._background.set_width(targetBgW);
+            this._syncBackgroundStyle(entry);
             entry.sizerBox?.queue_relayout?.();
             entry.dash._background?.queue_relayout?.();
             entry.dash?.queue_relayout?.();
@@ -1229,18 +1356,23 @@ export class DockEnhancer {
             return;
 
         this._setDockPickSuppressed(entry, false);
+        this._clearDockHoverArtifacts(entry);
 
         for (const child of dash._box?.get_children?.() ?? [])
             this._resetVisualTransform(child, child === dash._separator);
         if (dash._showAppsIcon)
             this._resetVisualTransform(dash._showAppsIcon, false);
 
-        if (entry.lastExtraW !== 0 || (entry.widthConstraint && entry.widthConstraint.offset !== 0)) {
+        if (entry.lastExtraW !== 0 ||
+            entry.lastTargetBgW !== -1 ||
+            (entry.widthConstraint && entry.widthConstraint.offset !== 0)) {
             entry.lastExtraW = 0;
+            entry.lastTargetBgW = -1;
             if (entry.widthConstraint)
                 entry.widthConstraint.offset = 0;
-            else
-                this._syncBackgroundStyle(entry);
+            if (dash._background)
+                dash._background.set_width(-1);
+            this._syncBackgroundStyle(entry);
             entry.sizerBox?.queue_relayout?.();
             dash._background?.queue_relayout?.();
             dash?.queue_relayout?.();

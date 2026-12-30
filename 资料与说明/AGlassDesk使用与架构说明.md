@@ -1,8 +1,8 @@
-# AGlassDesk v1.3.4：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
+# AGlassDesk v1.3.5：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
 
 ## 一、全桌面与应用窗口组件覆盖清单
 
-针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.4` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
+针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.5` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
 
 | 区域 / 功能 | 实现模块 | 关键视觉与交互特征 |
 | :--- | :--- | :--- |
@@ -13,11 +13,15 @@
 | **微信（WeChat）Wayland 输入法光标定位** | `lib/imePositionFixer.js` | 自动还原原生 Wayland Qt `QIBusPlatformInputContext` 的分数缩放（`1.75x / 2x`）与窗口局部坐标至全局逻辑坐标，候选词框精准跟随微信聊天输入框光标 |
 | **设置左侧 / 文件左侧 / 终端顶栏液态玻璃** | `lib/windowGlassManager.js` + `lib/gtkGlassSync.js` + `shaders/liquid-glass.glsl` | Z 轴下层背景离屏捕获 + $G^2$ 四分之一球面无合模线圆角透镜折射 + 多遍连续高斯磨砂 + 127° 石英光泽；外框圆角与 GTK4 窗口 `1:1` 贴合无漏缝 |
 | **Apple 4K 壁纸库 · 五合一小组件 · 神奇灯动画** | `prefs.js` + `lib/desktopWidgets.js` + `lib/windowAnimations.js` | 内置 14 张 4K 官方壁纸、左上角双列 Bento 硬件遥测小组件墙、逐像素 GLSL 神奇灯（Genie）开合/最小化动画 |
-| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.4_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
+| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.5_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
 
 ---
 
-## 二、v1.3.4 / v1.3.3 / v1.3.2 / v1.3.1 与 v1.3.0 核心技术突破
+## 二、v1.3.5 / v1.3.4 / v1.3.3 / v1.3.2 与 v1.3.0 核心技术突破
+
+000. **修复鼠标从两个图标缝隙快速移出 Dock 后山峰放大与悬浮标签停滞不缩回，以及放大时首尾图标溢出胶囊宽度（`v1.3.5` · `lib/dockEnhancer.js`）**
+   - **根因**：① 在 Mutter 46 Wayland 下，当光标停在 Dock 放大稳态（旧版此时停止了 `16ms` 定时器）并从两个图标之间的非响应间隙一步快速移入应用窗口（`MetaSurfaceActorWayland`）时，Mutter 仅发出 `related !== null` 的 `LEAVE` 事件并将后续移动直接交给客户端 `wl_pointer`，不再向 `global.stage` 派发 `MOTION` 事件，导致山峰停滞在半空；② `Clutter.BindConstraint.offset` 仅更新 `sizerBox` 的后置分配宽度而不改变 `dash._background` 在 `Clutter.BinLayout` 中的首选宽度，导致中间图标放大推开两侧时首尾图标探出胶囊边缘。
+   - **修复**：在放大态（`entry.env > 0`）全程通过 `global.get_pointer()` 直接读取硬件指针实时屏幕坐标（静息态 `env === 0` 时自动停表零 CPU 占用），全量接管所有 `LEAVE` 事件并在越界瞬间同步隐藏悬浮应用名标签与按钮 `:hover` 状态，确保任意速度、任意缝隙移出均在 `16ms` 内立即丝滑缩回；同时显式驱动 `dash._background.set_width(dcW + roundedExtra)`，使胶囊左右对称包裹全部图标且高度恒定 `Δheight === 0px`。
 
 00. **消除窗口四角 45° 斜向「合模线」与底衬外溢耳角，升级为 $G^2$ 曲率连续四分之一球面圆角玻璃（`v1.3.4` · `shaders/liquid-glass.glsl` + `lib/windowGlassManager.js` + `lib/gtkGlassSync.js`）**
    - **根因**：① 标准圆角矩形 SDF 在内缩深度 $d > R_{\text{corner}}$（例如用户 `37px` 宽棱镜大于窗口圆角半径）时退化为 $\max(q_x, q_y)$ 直角折线，法线与折射梯度沿 45° 对角线发生 $90^\circ$ 突变，形成类似两条边框斜切硬拼的「合模线」；② `MacTahoe` 主题对 GTK4/GTK3 CSD 窗口采用 `border-radius: 24px`（终端采用顶部 `24px`、底部 `0px`），而旧版合成器底衬固定 `cornerRadius = 13.0px`，导致圆角外侧多出一截玻璃耳角越过黑色窗口描边。
@@ -41,6 +45,6 @@
 
 ## 三、版本号与发版约定
 
-- **当前版本**：`1.3.4`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.4"` / `version: 134`）
+- **当前版本**：`1.3.5`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.5"` / `version: 135`）
 - **递增规则**：小改动末尾 `+1`（`1.3.x`），功能改动中间 `+1`（`1.x.0`），开头主版本号仅在作者明确指示时才 `+1`。
-- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.4_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.4/`）。
+- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.5_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.5/`）。
