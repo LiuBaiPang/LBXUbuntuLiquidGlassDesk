@@ -1,8 +1,8 @@
-# AGlassDesk v1.3.3：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
+# AGlassDesk v1.3.4：macOS 27 Golden Gate × LBX Liquid Glass 架构与发版说明
 
 ## 一、全桌面与应用窗口组件覆盖清单
 
-针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.3` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
+针对 **Ubuntu 24.04.5 LTS（GNOME Shell 46.0 / Wayland / Intel 核显）**，AGlassDesk `v1.3.4` 在合成器层、Dock 交互层、IME 坐标校准层与 GTK3/GTK4 应用层协同实现了完整的 macOS 27 液态玻璃桌面体验，并提供开箱即用的 `.deb` 一键安装包：
 
 | 区域 / 功能 | 实现模块 | 关键视觉与交互特征 |
 | :--- | :--- | :--- |
@@ -11,13 +11,17 @@
 | **上下层窗口 `1:1` 对齐与无色块高斯折射** | `lib/backdropClone.js` + `lib/liquidGlassEffect.js` + `shaders/liquid-glass.glsl` | `Clutter.TransformNode` 注入下层窗口精确世界矩阵（零左偏错位）；双金字塔锁死 `step ≤ 1.0` 多遍连续高斯 + 12 点黄金角柔化 + 有界弧面折射（彻底消除高对比阶梯纯色光斑） |
 | **Overview 退出 1:1 零抖动落位与全屏切换防抖** | `extension.js` + `lib/backdropClone.js` + `lib/surfaceManager.js` | 全局抑制 Mutter 46 / Intel `xe` 全屏直通扫描（Unredirect）振荡，绘制期克隆池严格只读零重排，彻底根治全屏/最大化应用切多任务再点另一应用返回后持续抖动的问题 |
 | **微信（WeChat）Wayland 输入法光标定位** | `lib/imePositionFixer.js` | 自动还原原生 Wayland Qt `QIBusPlatformInputContext` 的分数缩放（`1.75x / 2x`）与窗口局部坐标至全局逻辑坐标，候选词框精准跟随微信聊天输入框光标 |
-| **设置左侧 / 文件左侧 / 终端顶栏液态玻璃** | `lib/windowGlassManager.js` + `lib/gtkGlassSync.js` | Z 轴下层背景离屏捕获 + 多遍连续高斯磨砂 + 外缘圆弧透镜折射 + 127° 石英光泽；右侧正文/代码区保持清晰高对比度 |
+| **设置左侧 / 文件左侧 / 终端顶栏液态玻璃** | `lib/windowGlassManager.js` + `lib/gtkGlassSync.js` + `shaders/liquid-glass.glsl` | Z 轴下层背景离屏捕获 + $G^2$ 四分之一球面无合模线圆角透镜折射 + 多遍连续高斯磨砂 + 127° 石英光泽；外框圆角与 GTK4 窗口 `1:1` 贴合无漏缝 |
 | **Apple 4K 壁纸库 · 五合一小组件 · 神奇灯动画** | `prefs.js` + `lib/desktopWidgets.js` + `lib/windowAnimations.js` | 内置 14 张 4K 官方壁纸、左上角双列 Bento 硬件遥测小组件墙、逐像素 GLSL 神奇灯（Genie）开合/最小化动画 |
-| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.3_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
+| **Ubuntu 24.04 一键 `.deb` 发行包** | `scripts/build-deb.sh` + `/usr/bin/aglassdesk` | `aglassdesk_1.3.4_all.deb` 一键完成备份、部署与会话激活，卸载时自动恢复原桌面 |
 
 ---
 
-## 二、v1.3.3 / v1.3.2 / v1.3.1 与 v1.3.0 核心技术突破
+## 二、v1.3.4 / v1.3.3 / v1.3.2 / v1.3.1 与 v1.3.0 核心技术突破
+
+00. **消除窗口四角 45° 斜向「合模线」与底衬外溢耳角，升级为 $G^2$ 曲率连续四分之一球面圆角玻璃（`v1.3.4` · `shaders/liquid-glass.glsl` + `lib/windowGlassManager.js` + `lib/gtkGlassSync.js`）**
+   - **根因**：① 标准圆角矩形 SDF 在内缩深度 $d > R_{\text{corner}}$（例如用户 `37px` 宽棱镜大于窗口圆角半径）时退化为 $\max(q_x, q_y)$ 直角折线，法线与折射梯度沿 45° 对角线发生 $90^\circ$ 突变，形成类似两条边框斜切硬拼的「合模线」；② `MacTahoe` 主题对 GTK4/GTK3 CSD 窗口采用 `border-radius: 24px`（终端采用顶部 `24px`、底部 `0px`），而旧版合成器底衬固定 `cornerRadius = 13.0px`，导致圆角外侧多出一截玻璃耳角越过黑色窗口描边。
+   - **修复**：引入球顶半径 $R_{\text{dome}} = \max(R, 1.45 B)$ 的四分之一球面光学场、$u^{1.85}$ 曲率连续（$G^2$）法线过渡与多项式 `ag_smax` 平滑内等高线，使四个角落的折射、焦散与高光真正呈现一整块圆形球面玻璃的四分之一扇区，与直边无缝融合；同时将浮动 CSD 窗口底衬统一对齐至 `inset = 0, cornerRadius = 24.25px`（终端自动识别为顶部圆角、底部直角），与窗口 `1px` 黑色外框严丝合缝重合。
 
 0. **彻底根治全屏/最大化应用经多任务视图切换至另一应用后画面持续抖动（`v1.3.3` · `extension.js` + `lib/backdropClone.js` + `lib/dockEnhancer.js`）**
    - **抑制 Mutter 46 / Intel `xe` 全屏直通（Unredirect / Direct Scanout）振荡**：在 Mutter 46 Wayland + Intel `xe` KMS shadow-buffer + `1.75x` 分数缩放（`scale-monitor-framebuffer`）组合下，全屏窗口进入 Overview 并切换到另一非全屏窗口时，Mutter 的直通扫描面切换会陷入持续帧抖动（直至重新点击原全屏应用置顶才解除）。`v1.3.3` 在扩展启用期调用引用计数的 `Meta.disable_unredirect_for_display(global.display)`（停用时对称恢复），保持合成器全程处于统一 Cogl 合成路径。
@@ -37,6 +41,6 @@
 
 ## 三、版本号与发版约定
 
-- **当前版本**：`1.3.3`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.3"` / `version: 133`）
+- **当前版本**：`1.3.4`（单一真源：`buildspace/VERSION`，同步 `metadata.json` `version-name: "1.3.4"` / `version: 134`）
 - **递增规则**：小改动末尾 `+1`（`1.3.x`），功能改动中间 `+1`（`1.x.0`），开头主版本号仅在作者明确指示时才 `+1`。
-- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.3_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.3/`）。
+- **发布目录**：`/home/lbx/LinuxLBXWorkSpace/AGlassDesk/buildspace-release/`（含 `aglassdesk_1.3.4_all.deb`、`SHA256SUMS` 及 `output/AGlassDesk_v1.3.4/`）。

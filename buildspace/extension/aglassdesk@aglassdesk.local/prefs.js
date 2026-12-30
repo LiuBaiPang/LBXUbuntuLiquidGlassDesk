@@ -209,7 +209,7 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         const bgSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.background' });
 
         window.set_default_size(760, 860);
-        window.set_title('AGlassDesk v1.3.3 · macOS 27 液态玻璃、自由底色、山峰 Dock 与动画设置');
+        window.set_title('AGlassDesk v1.3.4 · macOS 27 液态玻璃、自由底色、山峰 Dock 与动画设置');
 
         // =====================================================================
         // Page 1: 透明度与光效 (macOS 27 Liquid Glass & Application Window Glass)

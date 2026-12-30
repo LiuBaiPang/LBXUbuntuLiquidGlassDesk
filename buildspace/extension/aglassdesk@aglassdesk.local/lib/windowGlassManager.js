@@ -297,15 +297,19 @@ export class WindowGlassManager {
         });
         winActor.insert_child_at_index(underlay, 0);
 
+        const wmIdent = `${metaWin.get_wm_class?.() ?? ''} ${metaWin.get_gtk_application_id?.() ?? ''}`.toLowerCase();
+        const hasRoundedBottom = !wmIdent.includes('gnome-terminal') &&
+            (metaWin.is_client_decorated ? metaWin.is_client_decorated() : true);
+
         const surface = new GlassSurface(this._extensionDir, {
             name: `window:${metaWin.get_wm_class?.() ?? 'app'}`,
             actor: underlay,
             paintActorContent: false,
             hostWindowActor: winActor,
             backdropMode: this._getModeFn(),
-            cornerRadius: 13.0,
+            cornerRadius: 24.25,
             cornersTop: true,
-            cornersBottom: true,
+            cornersBottom: hasRoundedBottom,
             params: this._windowOpticalParams(this._getParamsFn()),
         });
 
@@ -313,6 +317,7 @@ export class WindowGlassManager {
             metaWin,
             underlay,
             surface,
+            hasRoundedBottom,
             winSignals: [],
             actorSignals: [],
         };
@@ -357,10 +362,13 @@ export class WindowGlassManager {
             return;
         }
 
-        const isMaximized = metaWin.get_maximized?.() === Meta.MaximizeFlags.BOTH;
-        // Inset 1px on floating rounded CSD windows so underlay never bleeds outside anti-aliased GTK corners
-        const inset = isMaximized ? 0 : 1;
-        const cornerRadius = isMaximized ? 0.0 : 13.0;
+        const maxFlags = metaWin.get_maximized?.() ?? 0;
+        const isMaximizedOrTiled = maxFlags !== 0 || Boolean(metaWin.get_tile_match?.());
+        // Flush 0px inset + 24.25px cornerRadius aligns 1:1 inside MacTahoe / macOS 27's 24px
+        // window.csd border-radius (eliminating both the protruding 13px glass corner ear and
+        // any neon wallpaper slit inside the 1px dark window outline).
+        const inset = 0;
+        const cornerRadius = isMaximizedOrTiled ? 0.0 : 24.25;
 
         const lx = (frame.x - buffer.x) + inset;
         const ly = (frame.y - buffer.y) + inset;
@@ -373,7 +381,7 @@ export class WindowGlassManager {
         surface.setShape({
             cornerRadius,
             cornersTop: true,
-            cornersBottom: true,
+            cornersBottom: entry.hasRoundedBottom !== false,
         });
         surface.queueRepaint();
     }

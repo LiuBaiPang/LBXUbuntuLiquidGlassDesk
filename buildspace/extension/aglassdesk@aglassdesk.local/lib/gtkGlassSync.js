@@ -60,6 +60,10 @@ window.background.csd {
   background-color: transparent;
 }
 
+window.background.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.tiled-top):not(.tiled-bottom):not(.tiled-left):not(.tiled-right) {
+  border-radius: 24px;
+}
+
 navigation-split-view > .sidebar-pane,
 overlay-split-view > .sidebar-pane,
 .sidebar-pane,
