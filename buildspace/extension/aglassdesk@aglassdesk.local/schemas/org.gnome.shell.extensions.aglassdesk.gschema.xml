@@ -182,6 +182,58 @@
       <summary>Bottom floating dock corner radius (logical px)</summary>
     </key>
 
+    <!-- macOS Dock Enhancements (Mountain Peak Magnification, Maximized Dark Gradient, Free Height & Auto-Shrink) -->
+    <key name="dock-magnification" type="b">
+      <default>true</default>
+      <summary>Enable macOS Mountain Peak hover magnification on Dock</summary>
+      <description>Smoothly enlarges hovered and neighboring Dock icons upward in a raised-cosine mountain wave while parting adjacent icons.</description>
+    </key>
+
+    <key name="dock-magnification-strength" type="d">
+      <default>0.58</default>
+      <range min="0.0" max="1.20"/>
+      <summary>Dock Mountain Peak hover magnification boost</summary>
+      <description>0.58 = 1.58x peak icon scale at the cursor center.</description>
+    </key>
+
+    <key name="dock-magnification-radius" type="d">
+      <default>2.8</default>
+      <range min="1.5" max="4.8"/>
+      <summary>Dock Mountain Peak wave half-width (in icon slots)</summary>
+      <description>Number of neighboring icon slots on each side participating in the raised-cosine mountain wave.</description>
+    </key>
+
+    <key name="dock-base-size" type="i">
+      <default>48</default>
+      <range min="28" max="84"/>
+      <summary>Dock base icon height / size (logical pixels)</summary>
+      <description>Freely adjustable Dock base icon height from compact 28px up to tall 84px.</description>
+    </key>
+
+    <key name="dock-auto-shrink" type="b">
+      <default>true</default>
+      <summary>Automatically narrow Dock and lower Dock height when apps increase</summary>
+      <description>Continuously shrinks icon size and vertical/horizontal capsule padding when many apps accumulate so tall Docks narrow and drop in height.</description>
+    </key>
+
+    <key name="dock-max-width-ratio" type="d">
+      <default>0.68</default>
+      <range min="0.48" max="0.90"/>
+      <summary>Maximum resting Dock width ratio of screen width before auto-shrinking</summary>
+    </key>
+
+    <key name="dock-maximized-backdrop" type="b">
+      <default>true</default>
+      <summary>Show dark vertical gradient behind Dock when an app window is maximized</summary>
+      <description>Eliminates glaring bright wallpaper strips beneath maximized or bottom-touching windows with a smooth obsidian vertical gradient.</description>
+    </key>
+
+    <key name="dock-backdrop-opacity" type="d">
+      <default>0.96</default>
+      <range min="0.25" max="1.0"/>
+      <summary>Maximized-window dark Dock gradient intensity</summary>
+    </key>
+
     <key name="popup-corner-radius" type="d">
       <default>26.0</default>
       <range min="4.0" max="38.0"/>

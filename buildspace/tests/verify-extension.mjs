@@ -104,9 +104,17 @@ for (const reqKey of [
     'show-widget-storage',
     'show-widget-thermal',
     'show-widget-network',
+    'dock-magnification',
+    'dock-magnification-strength',
+    'dock-magnification-radius',
+    'dock-base-size',
+    'dock-auto-shrink',
+    'dock-max-width-ratio',
+    'dock-maximized-backdrop',
+    'dock-backdrop-opacity',
 ]) {
     if (!schema.has_key(reqKey))
-        throw new Error(`Missing required v3.0 schema key '${reqKey}'`);
+        throw new Error(`Missing required v1.2.0 schema key '${reqKey}'`);
 }
 
 for (const [pName, preset] of Object.entries(PRESETS)) {

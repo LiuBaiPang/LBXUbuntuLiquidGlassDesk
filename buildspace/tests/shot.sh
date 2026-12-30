@@ -68,7 +68,7 @@ bgCss.load_from_string(`
 `);
 Gtk.StyleContext.add_provider_for_display(bgWin.get_display(), bgCss, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
-const bgBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4 });
+const bgBox = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 4, hexpand: true, vexpand: true });
 bgBox.add_css_class('ide-bg');
 for (let i = 0; i < 24; i++) {
     if (i % 5 === 2) {

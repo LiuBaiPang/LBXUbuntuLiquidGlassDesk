@@ -7,6 +7,7 @@ import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { DesktopWidgetsManager } from './desktopWidgets.js';
+import { DockEnhancer } from './dockEnhancer.js';
 import { GlassSurface } from './glassSurface.js';
 import { WindowGlassManager } from './windowGlassManager.js';
 
@@ -93,6 +94,12 @@ export class SurfaceManager {
             () => this._effectiveBackdropMode()
         );
 
+        this._dockEnhancer = new DockEnhancer(
+            settings,
+            () => this._isDarkFn(),
+            bgActor => this._dockSurfaces.get(bgActor)
+        );
+
         this._a11y = new Gio.Settings({ schema_id: 'org.gnome.desktop.a11y.interface' });
         this._a11yId = this._a11y.connect('changed::high-contrast', () => this.updateAllParams());
 
@@ -174,6 +181,7 @@ export class SurfaceManager {
         this._widgets.updateParams(params, mode);
         this._windowGlass.updateParams(params, mode);
         this._updateShapes();
+        this._dockEnhancer.updateSettings();
         this._updateOverviewEffect();
         this._syncPointerTracking();
     }
@@ -314,6 +322,7 @@ export class SurfaceManager {
     _syncDocks() {
         const want = this._settings.get_boolean('enable-dock');
         if (!want) {
+            this._dockEnhancer.disable();
             for (const s of this._dockSurfaces.values())
                 s.destroy();
             this._dockSurfaces.clear();
@@ -349,6 +358,9 @@ export class SurfaceManager {
             });
             this._dockSurfaces.set(bgActor, surface);
         }
+
+        this._dockEnhancer.enable();
+        this._dockEnhancer.syncDocks();
     }
 
     _syncPopoverSurface(key, settingKey, indicator, overrides) {
@@ -752,6 +764,7 @@ export class SurfaceManager {
             map.clear();
         }
 
+        this._dockEnhancer.disable();
         this._widgets.disable();
         this._windowGlass.disable();
         this._removeOverviewEffect();

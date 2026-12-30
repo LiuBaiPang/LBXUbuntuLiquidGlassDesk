@@ -6,8 +6,11 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
+import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+import { getActiveDockEnhancer } from './dockEnhancer.js';
 
 Gio._promisify(Shell.Screenshot.prototype, 'screenshot');
 
@@ -202,6 +205,29 @@ export async function runDebugShots() {
             // Ignore
         }
 
+        // Verify Dock Feature 2 FIRST while Settings Adw.ApplicationWindow is alive:
+        // Full-width maximized app over a glaring neon-green bottom wallpaper strip!
+        const wa = Main.layoutManager.getWorkAreaForMonitor(0);
+        const neonStrip = new St.Widget({
+            reactive: false,
+            x: 0,
+            y: (wa ? wa.y + wa.height : 996) - 8,
+            width: 1920,
+            height: 110,
+            style: 'background-color: #76ee18;',
+        });
+        Main.layoutManager._backgroundGroup?.add_child(neonStrip);
+        const targetMaxWin = settingsWin ?? bgWin;
+        if (targetMaxWin) {
+            targetMaxWin.maximize(Meta.MaximizeFlags.BOTH);
+            targetMaxWin.activate(global.get_current_time());
+            await sleep(850);
+            await shot(dir, '12-dock-maximized-gradient');
+            targetMaxWin.unmaximize(Meta.MaximizeFlags.BOTH);
+            await sleep(550);
+        }
+        neonStrip.destroy();
+
         if (settingsWin) {
             settingsWin.minimize();
             await sleep(115);
@@ -227,6 +253,53 @@ export async function runDebugShots() {
         );
         await sleep(950);
         await shot(dir, '07-notification');
+    }
+
+    // 12 & 13. Verify Dock Feature 1 (Mountain Peak Hover Wave) & Dock Feature 3 (Tall 76px Dock -> Auto-Shrink when crowded!)
+    const enhancer = getActiveDockEnhancer();
+    if (enhancer) {
+        // Populate realistic pinned favorites on the Dock so Mountain Peak wave & Auto-Shrink are crystal clear!
+        const appSys = Shell.AppSystem.get_default();
+        const installedApps = (appSys.get_installed() ?? [])
+            .map(info => info.get_id?.())
+            .filter(id => id && id.endsWith('.desktop') && appSys.lookup_app(id));
+        const favs = AppFavorites.getAppFavorites();
+        const origFavIds = favs.getFavorites().map(a => a.get_id());
+
+        // Set 10 apps first for Mountain Peak & Tall 76px Dock test
+        for (const id of installedApps.slice(0, 10)) {
+            if (!favs.isFavorite(id))
+                favs.addFavorite(id);
+        }
+        await sleep(650);
+
+        // Capture Mountain Peak hover wave on central Dock icon!
+        enhancer.simulateHoverOnIndex(0.45);
+        await sleep(350);
+        await shot(dir, '11-dock-mountain-peak');
+        enhancer.clearSimulatedHover();
+        await sleep(250);
+
+        // Capture Tall Dock (dock-base-size = 76px) with 10 apps
+        enhancer._settings.set_int('dock-base-size', 76);
+        await sleep(550);
+        await shot(dir, '13-dock-tall-76px');
+
+        // Now add more apps (up to 21 icons!) while STILL set to tall 76px Dock — proving automatic narrowing & height lowering!
+        for (const id of installedApps.slice(10, 22)) {
+            if (!favs.isFavorite(id))
+                favs.addFavorite(id);
+        }
+        await sleep(650);
+        await shot(dir, '14-dock-crowded-autoshrink');
+
+        // Restore default 48px & original favorites
+        enhancer._settings.set_int('dock-base-size', 48);
+        for (const id of installedApps.slice(0, 22)) {
+            if (!origFavIds.includes(id) && favs.isFavorite(id))
+                favs.removeFavorite(id);
+        }
+        await sleep(300);
     }
 
     await sleep(400);

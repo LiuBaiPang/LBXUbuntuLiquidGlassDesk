@@ -127,8 +127,8 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         const desktopInterface = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
         const bgSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.background' });
 
-        window.set_default_size(720, 800);
-        window.set_title('AGlassDesk 3.0 · macOS 27 液态玻璃、光效、壁纸与动画设置');
+        window.set_default_size(760, 820);
+        window.set_title('AGlassDesk v1.2.0 · macOS 27 液态玻璃、Dock 山峰光效、壁纸与动画设置');
 
         // =====================================================================
         // Page 1: 透明度与光效 (macOS 27 Liquid Glass & Application Window Glass)
@@ -300,7 +300,131 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         addSliderRow(opticsGroup, settings, 'inner-shadow', '背光边立体内阴影', '右下对角微暗边与玻璃厚度感', 0.0, 1.0, 0.02, 2);
 
         // =====================================================================
-        // Page 2: 苹果官方壁纸库 (/media/lbx/系统/Users/wo121/Pictures/MACwallpaper)
+        // Page 2: macOS Dock 栏 (山峰悬停放大 · 全屏暗色渐变 · 高度随意调节与自动窄化)
+        // =====================================================================
+        const dockPage = new Adw.PreferencesPage({
+            title: 'macOS Dock 栏',
+            icon_name: 'view-app-grid-symbolic',
+        });
+        window.add(dockPage);
+
+        const dockMagGroup = new Adw.PreferencesGroup({
+            title: 'macOS 山峰波浪悬停放大 (Mountain Peak Magnification)',
+            description: '鼠标滑过 Dock 图标时呈余弦山峰曲线向上放大，左右邻近图标平滑退让不重叠，玻璃底座同步拓宽。',
+        });
+        dockPage.add(dockMagGroup);
+
+        addSwitchRow(
+            dockMagGroup,
+            settings,
+            'dock-magnification',
+            '启用鼠标划过山峰波浪图标放大',
+            '真实还原 macOS Dock 鱼眼波浪放大与标签悬浮抬升（静止时零重绘零功耗）'
+        );
+
+        addSliderRow(
+            dockMagGroup,
+            settings,
+            'dock-magnification-strength',
+            '山峰峰值放大倍率增益',
+            '0.58 代表鼠标正下方图标放大至 1.58 倍，两侧邻近图标平滑过渡',
+            0.0,
+            1.20,
+            0.02,
+            2
+        );
+
+        addSliderRow(
+            dockMagGroup,
+            settings,
+            'dock-magnification-radius',
+            '山峰波浪覆盖半径 (图标格数)',
+            '越大则联动起伏的左右相邻图标越多、山坡更舒缓',
+            1.5,
+            4.8,
+            0.1,
+            1
+        );
+
+        const dockSizeGroup = new Adw.PreferencesGroup({
+            title: 'Dock 高度自由调节与多应用智能变窄降高',
+            description: '支持 28px–84px 逐像素无级调节；当打开软件变多时，高 Dock 会自动收窄宽度并同步降低整体高度。',
+        });
+        dockPage.add(dockSizeGroup);
+
+        addSliderRow(
+            dockSizeGroup,
+            settings,
+            'dock-base-size',
+            'Dock 栏基础高度 / 图标尺寸 (px)',
+            '在软件较少时的基准 Dock 图标尺寸（向左精致紧凑，向右大气高挑）',
+            28,
+            84,
+            1,
+            0,
+            true
+        );
+
+        addSwitchRow(
+            dockSizeGroup,
+            settings,
+            'dock-auto-shrink',
+            '软件变多时自动变窄并降低高 Dock 高度',
+            '图标增多超过屏幕比例阈值后，自动连续缩小图标与上下胶囊内边距；关闭软件后自动回升'
+        );
+
+        addSliderRow(
+            dockSizeGroup,
+            settings,
+            'dock-max-width-ratio',
+            '自动压缩触发宽度阈值 (占屏幕宽度比例)',
+            '默认 0.68（占屏宽 68% 时开始平滑收窄降高，两侧保留呼吸留白）',
+            0.48,
+            0.90,
+            0.02,
+            2
+        );
+
+        addSliderRow(
+            dockSizeGroup,
+            settings,
+            'dock-corner-radius',
+            'Dock 液态玻璃胶囊圆角 (px)',
+            '自动随压缩后高度智能限幅，始终保持圆润胶囊弧度',
+            4.0,
+            40.0,
+            1.0,
+            0
+        );
+
+        const dockBackdropGroup = new Adw.PreferencesGroup({
+            title: '软件最大化时 Dock 背后深色渐变过渡',
+            description: '当任意窗口最大化或贴底时，自动在窗口底部与屏幕底边之间柔和浮现暗夜黑曜石垂直渐变，消除刺眼亮边。',
+        });
+        dockPage.add(dockBackdropGroup);
+
+        addSwitchRow(
+            dockBackdropGroup,
+            settings,
+            'dock-maximized-backdrop',
+            '软件放大/最大化时启用 Dock 背后深色渐变',
+            '窗口还原、最小化或关闭时自动在 210ms 内柔和淡出恢复完整壁纸'
+        );
+
+        addSliderRow(
+            dockBackdropGroup,
+            settings,
+            'dock-backdrop-opacity',
+            '底部深色渐变浓度',
+            '向右更深邃沉浸（彻底遮蔽亮色壁纸底边），向左保留轻微壁纸环境色透出',
+            0.25,
+            1.0,
+            0.02,
+            2
+        );
+
+        // =====================================================================
+        // Page 3: 苹果官方壁纸库 (优先自定义目录，自动回退系统内置 4K 壁纸库)
         // =====================================================================
         const wpPage = new Adw.PreferencesPage({
             title: '苹果官方壁纸',
@@ -308,7 +432,23 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         });
         window.add(wpPage);
 
-        const wpDir = settings.get_string('wallpaper-dir');
+        const candidateWpDirs = [
+            settings.get_string('wallpaper-dir'),
+            '/usr/share/backgrounds/aglassdesk/mac-wallpapers',
+            `${GLib.get_user_data_dir()}/backgrounds/aglassdesk`,
+            '/usr/share/backgrounds/aglassdesk',
+        ].filter(Boolean);
+        let wpDir = candidateWpDirs[0] || '/usr/share/backgrounds/aglassdesk/mac-wallpapers';
+        let wpFiles = [];
+        for (const candidateDir of candidateWpDirs) {
+            const found = listWallpaperFiles(candidateDir);
+            if (found.length > 0) {
+                wpDir = candidateDir;
+                wpFiles = found;
+                break;
+            }
+        }
+
         const wpHeaderGroup = new Adw.PreferencesGroup({
             title: 'Apple 官方 macOS 4K 壁纸库',
             description: `壁纸目录：${wpDir}（同时已注册进系统「设置 -> 外观」供随时切换）`,
@@ -338,7 +478,6 @@ export default class AGlassDeskPreferences extends ExtensionPreferences {
         });
         wpPage.add(wpListGroup);
 
-        const wpFiles = listWallpaperFiles(wpDir);
         if (wpFiles.length === 0) {
             wpListGroup.add(new Adw.ActionRow({
                 title: '未在指定目录检测到壁纸文件',

@@ -1,12 +1,12 @@
 {
   "uuid": "aglassdesk@aglassdesk.local",
   "name": "AGlassDesk Liquid Glass",
-  "description": "macOS 27 Golden Gate × LBX Liquid Glass 3.0 engine for GNOME Shell 46: real-time 2-pass Gaussian frosted blur, circular-arc GLSL lens refraction for Shell & application windows, Control Center & Settings integration, official Apple macOS wallpaper gallery, and macOS Genie/Spring window animations.",
+  "description": "macOS 27 Golden Gate × LBX Liquid Glass engine for GNOME Shell 46 (v1.2.0): real-time dual-scale Gaussian frosted blur, circular-arc GLSL lens refraction for Shell & app windows, macOS Mountain Peak Dock magnification, maximized-window dark Dock gradient, smart auto-shrinking Dock height, left Bento system widgets, Apple 4K wallpaper gallery, and macOS Genie window animations.",
   "shell-version": [
     "46"
   ],
-  "version": 4,
-  "version-name": "3.1.0",
+  "version": 120,
+  "version-name": "1.2.0",
   "settings-schema": "org.gnome.shell.extensions.aglassdesk",
   "gettext-domain": "aglassdesk",
   "url": "https://github.com/LiuBaiPang/LBXUbuntuLiquidGlassDesk"
